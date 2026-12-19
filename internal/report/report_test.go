@@ -33,7 +33,7 @@ func (t table) Latest(_ context.Context, p manager.Pkg, ceil string) (manager.Re
 	return manager.Pick(manager.Semver{}, t.all, ceil), nil
 }
 
-func collect(t *testing.T, m table, holds hold.File, filters ...string) report.Report {
+func collect(t *testing.T, m manager.Manager, holds hold.File, filters ...string) report.Report {
 	t.Helper()
 	rep, err := report.Collect(t.Context(), report.Options{
 		Managers: []manager.Manager{m}, Holds: holds, Now: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), Filters: filters,
@@ -83,6 +83,26 @@ func TestHoldsCapAndSkip(t *testing.T) {
 	}
 	if len(rep.Info) != 2 || byTool["b"].Flags[0] != "held" || byTool["c"].Flags[0] != "held" {
 		t.Errorf("b and c are held info rows: %+v", rep.Info)
+	}
+}
+
+// judge is a manager that decides outdatedness itself, as selfupd, android and bun do.
+type judge struct{ table }
+
+func (judge) Latest(context.Context, manager.Pkg, string) (manager.Release, error) {
+	return manager.Release{Decided: true, Outdated: true, Target: "2.0.0", Overall: "2.0.0"}, nil
+}
+
+func TestDecidedVerdictsKeepHoldsAndMajorGate(t *testing.T) {
+	t.Parallel()
+	m := judge{table{id: "j", pkgs: []manager.Pkg{pkg("tool", "1.9.0")}}}
+	rep := collect(t, m, hold.File{})
+	if len(rep.Actionable) != 0 || len(rep.Major) != 1 || rep.Major[0].MajorTarget != "2.0.0" {
+		t.Errorf("a major verdict needs --major: actionable %+v major %+v", rep.Actionable, rep.Major)
+	}
+	rep = collect(t, m, hold.File{Holds: []hold.Hold{{Manager: "j", Tool: "tool", Max: "1.9.5"}}})
+	if len(rep.Actionable)+len(rep.Major) != 0 || len(rep.Info) != 1 || !slices.Contains(rep.Info[0].Flags, "held") {
+		t.Errorf("a held tool stays below its ceiling: %+v", rep)
 	}
 }
 

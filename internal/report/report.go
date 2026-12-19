@@ -477,6 +477,16 @@ func resolve(ctx context.Context, m manager.Manager, r *Row, o Options) error {
 	r.Note = joinNote(r.Note, rel.Note)
 	r.Latest = cond(rel.Overall == "", Unknown, rel.Overall)
 	if rel.Decided {
+		if rel.Outdated && !rel.Major {
+			// A manager that judges outdatedness itself never saw the hold ceiling or the major gate.
+			if c, ok := ord.Compare(rel.Target, ceil); ok && c > 0 {
+				if h, ok := ord.Compare(rel.Target, capMax); capMax != "" && ok && h > 0 {
+					addFlag(r, "held")
+					return nil
+				}
+				rel.Major = true
+			}
+		}
 		switch {
 		case rel.Outdated && rel.Major:
 			r.MajorTarget = rel.Target

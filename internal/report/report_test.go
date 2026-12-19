@@ -219,7 +219,9 @@ func TestBucketUpToDateInfoRowIsCurrent(t *testing.T) {
 	report.Bucket(&rep, report.Row{Installed: "2.78", Latest: "2.78", Flags: []string{"system"}})
 	report.Bucket(&rep, report.Row{Installed: "2.78", Latest: "2.79", Flags: []string{"system"}})
 	report.Bucket(&rep, report.Row{Installed: "1.0", Latest: "1.0", Flags: []string{"system"}, Note: "repo failed"})
-	if len(rep.Current) != 1 || len(rep.Info) != 2 {
+	report.Bucket(&rep, report.Row{Installed: "0.1.6", Latest: "0.1.6", Flags: []string{"self"}, Note: "timer upgrades it"})
+	report.Bucket(&rep, report.Row{Installed: "0.1.6", Latest: "0.1.6", Flags: []string{"self", "lookup-failed"}, Note: "failed"})
+	if len(rep.Current) != 2 || len(rep.Info) != 3 {
 		t.Fatalf("current %d info %d", len(rep.Current), len(rep.Info))
 	}
 }

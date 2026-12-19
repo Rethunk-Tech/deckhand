@@ -600,13 +600,22 @@ func hasInfoFlag(flags []string) bool {
 	return slices.ContainsFunc(flags, func(f string) bool { return slices.Contains(infoFlags, f) })
 }
 
+// explanatoryOnly reports whether every info flag on the row only explains it, so an up-to-date row
+// is current whatever its note says.
+func explanatoryOnly(flags []string) bool {
+	return slices.Contains(flags, "self") &&
+		!slices.ContainsFunc(flags, func(f string) bool {
+			return f != "self" && slices.Contains(infoFlags, f) || f == "held" || f == "ahead" || f == "unorderable"
+		})
+}
+
 // bucket applies the precedence list: info flags, held skip, ahead, unorderable, held with no
 // target, target, major target, else current.
 func bucket(rep *Report, r Row) {
 	info := hasInfoFlag(r.Flags) || slices.Contains(r.Flags, "ahead") || slices.Contains(r.Flags, "unorderable") ||
 		slices.Contains(r.Flags, "held")
 	switch {
-	case info && r.Note == "" && r.Latest != "" && r.Latest == r.Installed:
+	case info && (r.Note == "" || explanatoryOnly(r.Flags)) && r.Latest != "" && r.Latest == r.Installed:
 		// A system or nightly row that is up to date has nothing to say.
 		rep.Current = append(rep.Current, r)
 	case info:

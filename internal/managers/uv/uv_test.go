@@ -1,6 +1,8 @@
 package uv_test
 
 import (
+	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,6 +57,9 @@ func TestInstalledAndLatestAgainstRealUV(t *testing.T) {
 			continue // A git-sourced tool has no PyPI page.
 		}
 		rel, err := m.Latest(t.Context(), p, "")
+		if opErr := (*net.OpError)(nil); errors.As(err, &opErr) && opErr.Op == "dial" {
+			t.Skip("registry unreachable: offline or network-isolated run")
+		}
 		if err != nil || rel.Overall == "" {
 			t.Errorf("Latest(%s) = %+v, %v", p.Name, rel, err)
 		}

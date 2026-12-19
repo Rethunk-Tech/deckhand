@@ -2,6 +2,7 @@ package flatpak_test
 
 import (
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/managers/flatpak"
@@ -29,6 +30,10 @@ func TestInstalledAndLatestAgainstRealFlatpak(t *testing.T) {
 		return
 	}
 	rel, err := m.Latest(t.Context(), pkgs[0], "")
+	// flatpak runs as a subprocess, so the dial error arrives only as its stderr text.
+	if err != nil && strings.Contains(err.Error(), "Could not connect to server") {
+		t.Skip("remote unreachable: offline or network-isolated run")
+	}
 	if err != nil || !rel.Decided {
 		t.Errorf("Latest = %+v, %v", rel, err)
 	}

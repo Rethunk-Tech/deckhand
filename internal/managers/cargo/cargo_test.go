@@ -1,6 +1,8 @@
 package cargo_test
 
 import (
+	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +35,9 @@ func TestInstalledAndLatestAgainstRealCargo(t *testing.T) {
 		return
 	}
 	rel, err := m.Latest(t.Context(), pkgs[0], "")
+	if opErr := (*net.OpError)(nil); errors.As(err, &opErr) && opErr.Op == "dial" {
+		t.Skip("registry unreachable: offline or network-isolated run")
+	}
 	if err != nil || rel.Overall == "" {
 		t.Errorf("Latest(%s) = %+v, %v", pkgs[0].Name, rel, err)
 	}

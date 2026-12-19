@@ -1,6 +1,8 @@
 package gomgr_test
 
 import (
+	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +46,9 @@ func TestInstalledAndLatestAgainstRealGo(t *testing.T) {
 	}
 	// A public module with many releases; the proxy answers for it from anywhere.
 	rel, err := m.Latest(t.Context(), manager.Pkg{Name: "golang.org/x/tools", Version: "v0.1.0"}, "v0.1.999999")
+	if opErr := (*net.OpError)(nil); errors.As(err, &opErr) && opErr.Op == "dial" {
+		t.Skip("registry unreachable: offline or network-isolated run")
+	}
 	if err != nil || rel.Target == "" || rel.Overall == "" {
 		t.Errorf("Latest = %+v, %v", rel, err)
 	}

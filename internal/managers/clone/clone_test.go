@@ -69,8 +69,14 @@ func TestLatestJudgesByAncestryAndBuildInputs(t *testing.T) {
 	if r := judge(strings.Repeat("0", 40), nil); !r.Outdated {
 		t.Error("a commit unknown to the clone is outdated")
 	}
-	if r := judge(d, nil); len(r.Flags) != 1 || r.Flags[0] != "branch-build" {
-		t.Errorf("still a deliberate build: %+v", r)
+	if r := judge(d, nil); len(r.Flags) != 0 || r.Outdated || r.Target != d[:12] {
+		t.Errorf("built at its branch tip is current: %+v", r)
+	}
+	git(t, dir, "checkout", "feat")
+	d2 := commit(t, dir, "feat2.go", "package main\n")
+	git(t, dir, "checkout", "main")
+	if r := judge(d, nil); len(r.Flags) != 1 || r.Flags[0] != "branch-build" || r.Target != d2[:12] || !strings.Contains(r.Note, "feat") {
+		t.Errorf("behind its branch tip: %+v", r)
 	}
 	head := commit(t, dir, "main.go", "package main // changed\n")
 	if r := judge(a, nil); !r.Outdated {

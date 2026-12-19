@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -285,7 +286,14 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.
 	case ancestor(ctx, dir, rev, head):
 		rel.Outdated = dirty || buildInputsChanged(ctx, dir, rev, head)
 	case deliberateBranch(ctx, dir, rev, branch):
-		rel.Flags = append(rel.Flags, "branch-build")
+		if b, tip := builtBranch(ctx, dir, rev, branch); b != "" {
+			rel.Target, rel.Overall = short(tip), short(tip)
+			if !sameCommit(tip, rev) {
+				rel.Flags, rel.Note = append(rel.Flags, "branch-build"), "built from branch "+b
+			}
+		} else {
+			rel.Flags = append(rel.Flags, "branch-build")
+		}
 	case ancestor(ctx, dir, head, rev):
 		rel.Flags = append(rel.Flags, "ahead")
 	default:
@@ -331,6 +339,36 @@ func deliberateBranch(ctx context.Context, dir, rev, def string) bool {
 		}
 	}
 	return false
+}
+
+// builtBranch names the local non-default branch a build came from and its tip: the branch whose
+// tip is rev, else the one with the fewest commits past rev. It is empty when only a worktree HEAD
+// reaches rev.
+func builtBranch(ctx context.Context, dir, rev, def string) (name, tip string) {
+	out, err := gitclone.Git(ctx, dir, "branch", "--contains", rev, "--format=%(refname:short) %(objectname)")
+	if err != nil {
+		return "", ""
+	}
+	best := -1
+	for line := range strings.Lines(out) {
+		b, oid, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok || b == def {
+			continue
+		}
+		if sameCommit(oid, rev) {
+			return b, oid
+		}
+		n := 1 << 30
+		if c, err := gitclone.Git(ctx, dir, "rev-list", "--count", rev+".."+oid); err == nil {
+			if v, err := strconv.Atoi(strings.TrimSpace(c)); err == nil {
+				n = v
+			}
+		}
+		if best < 0 || n < best {
+			best, name, tip = n, b, oid
+		}
+	}
+	return name, tip
 }
 
 // buildInputsChanged reports whether the commits between from and to touch a file the build reads.

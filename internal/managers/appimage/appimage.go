@@ -64,7 +64,8 @@ func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	return Parse(out, ups), nil
 }
 
-// Parse reads rows by their bracketed fields and trailing path, since names carry spaces,
+// Parse keys each row by its path, since GearLever renames an entry on update (the name rides in
+// Note). It reads rows by their bracketed fields and trailing path, since names carry spaces,
 // parentheses and non-ASCII.
 func Parse(installed, updates string) []manager.Pkg {
 	pending := map[string]bool{}
@@ -85,12 +86,12 @@ func Parse(installed, updates string) []manager.Pkg {
 		}
 		base := filepath.Base(m[4])
 		p := manager.Pkg{
-			Name: commitRE.ReplaceAllString(m[1], ""), Version: ver, Bins: []string{base},
+			Name: m[4], Note: commitRE.ReplaceAllString(m[1], ""), Version: ver, Bins: []string{base},
 			Paths: map[string]string{base: m[4]}, Meta: map[string]string{"path": m[4]},
 		}
 		if strings.Contains(m[3], "UpdatesNotAvailable") {
 			p.Flags = append(p.Flags, "untracked")
-			p.Note = "GearLever has no update source"
+			p.Note += ": GearLever has no update source"
 		}
 		if pending[m[4]] {
 			p.Meta["pending"] = "1"

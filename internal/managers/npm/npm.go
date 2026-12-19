@@ -135,7 +135,9 @@ func ownedByMe(path string) bool {
 // Latest reads the registry like bun does.
 func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (manager.Release, error) {
 	pj := npmreg.Read(p.Meta["pkgjson"])
-	return npmreg.Release(ctx, &m.cache, npmreg.RegistryFor(pj, p.Name, m.home), p.Name, p.Version, ceiling)
+	rc := npmreg.Files(m.home, p.Meta["prefix"])
+	reg := npmreg.RegistryFor(pj, p.Name, rc...)
+	return npmreg.Release(ctx, &m.cache, reg, npmreg.Auth(ctx, reg, rc...), p.Name, p.Version, ceiling)
 }
 
 // Update runs `npm i -g --prefix DIR NAME@X`.

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
+	"github.com/Rethunk-Tech/deckhand/internal/sh"
 	"github.com/Rethunk-Tech/deckhand/internal/web"
 )
 
@@ -51,21 +52,69 @@ func BinNames(pj PkgJSON, name string) []string {
 	return nil
 }
 
-// RegistryFor reads publishConfig, then the scope's ~/.npmrc line, else npmjs.
-func RegistryFor(pj PkgJSON, name, home string) string {
+// Files lists the npmrc files npm reads, highest precedence first: the user's, then the prefix's.
+func Files(home, prefix string) []string {
+	fs := []string{filepath.Join(home, ".npmrc")}
+	if prefix != "" {
+		fs = append(fs, filepath.Join(prefix, "etc", "npmrc"))
+	}
+	return fs
+}
+
+// rcValue returns the first value of key across the npmrc files.
+func rcValue(files []string, key string) (string, bool) {
+	for _, f := range files {
+		b, err := os.ReadFile(f) //nolint:gosec // G304: the path is built from the host's own config, never from fetched text
+		if err != nil {
+			continue
+		}
+		for line := range strings.Lines(string(b)) {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(line), key+"="); ok {
+				return strings.TrimSpace(v), true
+			}
+		}
+	}
+	return "", false
+}
+
+// RegistryFor reads publishConfig, then the scope's registry line in the npmrc files, else npmjs.
+func RegistryFor(pj PkgJSON, name string, files ...string) string {
 	if r := pj.PublishConfig.Registry; r != "" {
 		return strings.TrimRight(r, "/")
 	}
 	if scope, _, ok := strings.Cut(name, "/"); ok && strings.HasPrefix(scope, "@") {
-		if b, err := os.ReadFile(filepath.Join(home, ".npmrc")); err == nil { //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
-			for line := range strings.Lines(string(b)) {
-				if v, ok := strings.CutPrefix(strings.TrimSpace(line), scope+":registry="); ok {
-					return strings.TrimRight(v, "/")
-				}
-			}
+		if v, ok := rcValue(files, scope+":registry"); ok {
+			return strings.TrimRight(v, "/")
 		}
 	}
 	return "https://registry.npmjs.org"
+}
+
+// Auth returns the Authorization header value for reg: the npmrc `//host/path/:_authToken` as a
+// Bearer token, else `gh auth token` for GitHub Packages; empty when there is none.
+func Auth(ctx context.Context, reg string, files ...string) string {
+	u, err := url.Parse(reg)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	for p := strings.TrimRight(u.Host+u.Path, "/"); p != ""; {
+		if v, ok := rcValue(files, "//"+p+"/:_authToken"); ok {
+			if v = os.Expand(v, os.Getenv); v != "" {
+				return "Bearer " + v
+			}
+		}
+		i := strings.LastIndex(p, "/")
+		if i < 0 {
+			break
+		}
+		p = p[:i]
+	}
+	if u.Host == "npm.pkg.github.com" {
+		if t, err := sh.Run(ctx, "", nil, "gh", "auth", "token"); err == nil && strings.TrimSpace(t) != "" {
+			return "Bearer " + strings.TrimSpace(t)
+		}
+	}
+	return ""
 }
 
 type packument struct {
@@ -75,10 +124,10 @@ type packument struct {
 
 // Release reads the registry's version list for name, capped at dist-tags.latest, without
 // prereleases unless installed is one, and picks within ceiling. cache memoises the list.
-func Release(ctx context.Context, cache *manager.Cache, reg, name, installed, ceiling string) (manager.Release, error) {
+func Release(ctx context.Context, cache *manager.Cache, reg, auth, name, installed, ceiling string) (manager.Release, error) {
 	vs, err := cache.Get(reg+name, func() ([]string, error) {
 		var doc packument
-		if err := web.JSON(ctx, reg+"/"+url.PathEscape(name), "application/vnd.npm.install-v1+json", &doc); err != nil {
+		if err := web.JSONAuth(ctx, reg+"/"+url.PathEscape(name), "application/vnd.npm.install-v1+json", auth, &doc); err != nil {
 			return nil, err
 		}
 		return Filter(doc.Versions, doc.DistTags["latest"], installed), nil

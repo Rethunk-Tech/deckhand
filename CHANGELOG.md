@@ -8,6 +8,7 @@ Notable changes to `deckhand`. The format follows
 
 ### Added
 
+- npm and bun registry lookups resolve a scope's registry from the user and prefix npmrc and send its `_authToken` (or `gh auth token` for GitHub Packages) as a Bearer token.
 - The unowned scan leaves out `#!` scripts and binaries resolving into Cursor's or LM Studio's install trees.
 - Read-only report across the Go, local-clone, cargo, uv and bun managers, as text or `--json`, with exit codes 0 to 3.
 - Report covers rustup, brew (with tap mirrors), flatpak, npm, dotnet tools, GearLever AppImages, tools.toml self-updaters, the bun runtime, a pinned Go toolchain, uv Pythons, snap and dnf (report only) and unowned PATH binaries, with lookups bounded.

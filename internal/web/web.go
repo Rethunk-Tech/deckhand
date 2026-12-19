@@ -17,12 +17,20 @@ var client = &http.Client{
 
 // JSON GETs url and decodes the JSON body into out.
 func JSON(ctx context.Context, url, accept string, out any) error {
+	return JSONAuth(ctx, url, accept, "", out)
+}
+
+// JSONAuth is JSON with an Authorization header value when auth is not empty.
+func JSONAuth(ctx context.Context, url, accept, auth string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return fmt.Errorf("request %s: %w", url, err)
 	}
 	if accept != "" {
 		req.Header.Set("Accept", accept)
+	}
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
 	}
 	if err := httpkit.DoJSON(client, req, out, httpkit.JSONOptions{}); err != nil {
 		return fmt.Errorf("get %s: %w", url, err)

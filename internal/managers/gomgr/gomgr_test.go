@@ -62,3 +62,14 @@ func TestGoEnvIgnoresTheWorkingModule(t *testing.T) {
 		t.Errorf("GOMOD = %s, read the working module", got)
 	}
 }
+
+func TestLowerKeepsTheOlderVersion(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ a, b, want string }{
+		{"v0.30.0", "v0.29.1", "v0.29.1"}, {"v0.29.1", "v0.30.0", "v0.29.1"}, {"v1.0.0", "", ""},
+	} {
+		if got := gomgr.Lower(c.a, c.b); got != c.want {
+			t.Errorf("Lower(%q,%q) = %q, want %q", c.a, c.b, got, c.want)
+		}
+	}
+}

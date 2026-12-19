@@ -1,3 +1,6 @@
 package gomgr
 
-var GoEnv = goEnv
+var (
+	GoEnv = goEnv
+	Lower = lower
+)

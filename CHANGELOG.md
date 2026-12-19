@@ -25,6 +25,7 @@ Notable changes to `deckhand`. The format follows
 - `.deckhand.toml` at a clone's root, read from the built branch, overrides the version command, recipe, generate step and prefix variable.
 
 ### Fixed
+- go: a module row reports the lowest version among its binaries, so an older sibling is no longer hidden.
 - go and the pinned Go toolchain run `go env` from `/`, so the working directory's module `go` and `toolchain` lines no longer change the result or trigger a download.
 - rustup: `rustup check` lines match case-insensitively (1.29 prints `update available`), and only version-named toolchains are `pinned`; a failed check leaves channels with latest unknown and marks the report degraded.
 - rustup rows stay listed when `rustup check` cannot reach the network, with latest unknown.
@@ -44,6 +45,7 @@ Notable changes to `deckhand`. The format follows
 [Unreleased]: https://github.com/Rethunk-Tech/deckhand/commits/main
 
 ### Fixed
+- go: a module row reports the lowest version among its binaries, so an older sibling is no longer hidden.
 - go and the pinned Go toolchain run `go env` from `/`, so the working directory's module `go` and `toolchain` lines no longer change the result or trigger a download.
 - rustup: `rustup check` lines match case-insensitively (1.29 prints `update available`), and only version-named toolchains are `pinned`; a failed check leaves channels with latest unknown and marks the report degraded.
 - rustup rows stay listed when `rustup check` cannot reach the network, with latest unknown.

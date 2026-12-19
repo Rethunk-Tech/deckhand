@@ -103,14 +103,11 @@ func Group(dir string, ents []os.DirEntry) []manager.Pkg {
 		}
 		p, ok := byMod[bi.Main.Path]
 		if !ok {
-			ver := bi.Main.Version
-			if ver == "(devel)" || ver == "" {
-				ver = ""
-			}
-			p = &manager.Pkg{Name: bi.Main.Path, Version: ver, Paths: map[string]string{}, Meta: map[string]string{"dir": dir}}
+			p = &manager.Pkg{Name: bi.Main.Path, Version: versionOf(bi.Main.Version), Paths: map[string]string{}, Meta: map[string]string{"dir": dir}}
 			byMod[bi.Main.Path] = p
 			order = append(order, bi.Main.Path)
 		}
+		p.Version = lower(p.Version, versionOf(bi.Main.Version))
 		p.Bins = append(p.Bins, e.Name())
 		p.Paths[e.Name()] = file
 		p.Meta["main:"+e.Name()] = bi.Path
@@ -125,6 +122,24 @@ func Group(dir string, ents []os.DirEntry) []manager.Pkg {
 		out = append(out, *byMod[m])
 	}
 	return out
+}
+
+func versionOf(v string) string {
+	if v == "(devel)" {
+		return ""
+	}
+	return v
+}
+
+// lower returns the older of two binaries' versions; an unknown version wins so it is never hidden.
+func lower(a, b string) string {
+	if a == "" || b == "" {
+		return ""
+	}
+	if c, ok := semverish.Compare(b, a); ok && c < 0 {
+		return b
+	}
+	return a
 }
 
 var majorRE = regexp.MustCompile(`^(.*)/v(\d+)$`)

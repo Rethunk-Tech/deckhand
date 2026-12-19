@@ -3,14 +3,19 @@ package appimage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+
+	semverish "github.com/Rethunk-Tech/go-semverish"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
+	"github.com/Rethunk-Tech/deckhand/internal/web"
 )
 
 const app = "it.mijorus.gearlever"
@@ -61,7 +66,70 @@ func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gearlever --list-updates: %w", err)
 	}
-	return Parse(out, ups), nil
+	pkgs := Parse(out, ups)
+	for i := range pkgs {
+		if err := SelfUpdating(ctx, &pkgs[i]); err != nil {
+			pkgs[i].Note += ": " + err.Error()
+		}
+	}
+	return pkgs, nil
+}
+
+// selfUpdaters are AppImages that update themselves from a GitHub repo's releases, which GearLever
+// cannot track; the key is the name GearLever lists, minus its commit suffix.
+var selfUpdaters = map[string]string{"Mortar": "Rethunk-Tech/mortar"}
+
+// apiBase is the GitHub API root, a variable so a test can point it at a fixture server.
+var apiBase = "https://api.github.com"
+
+// SelfUpdating marks a known self-updating AppImage `self`, reads its version from the binary and
+// records its repo for Latest. Its version is the info.version of the build/config.yml a Wails app
+// embeds, found by extracting only the binary, never by launching the AppImage.
+func SelfUpdating(ctx context.Context, p *manager.Pkg) error {
+	name, _, _ := strings.Cut(p.Note, ":")
+	repo := selfUpdaters[name]
+	if repo == "" {
+		return nil
+	}
+	p.Flags = append(slices.DeleteFunc(p.Flags, func(f string) bool { return f == "untracked" }), "self")
+	p.Meta["repo"], p.Meta["info_latest"] = repo, "1"
+	p.Note = name + ": updates itself from " + repo + " releases"
+	v, err := embeddedVersion(ctx, p.Meta["path"], name)
+	p.Version = v
+	return err
+}
+
+func embeddedVersion(ctx context.Context, path, product string) (string, error) {
+	dir, err := os.MkdirTemp("", "deckhand-appimage-")
+	if err != nil {
+		return "", fmt.Errorf("version: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	// --appimage-extract is the AppImage runtime unpacking files; it never starts the app.
+	if _, err := sh.Run(ctx, dir, nil, path, "--appimage-extract", "usr/bin/*"); err != nil {
+		return "", fmt.Errorf("version: %w", err)
+	}
+	bins, _ := filepath.Glob(filepath.Join(dir, "squashfs-root", "usr", "bin", "*"))
+	for _, b := range bins {
+		data, err := os.ReadFile(b) //nolint:gosec // G304: a glob under our own temp dir
+		if err != nil {
+			continue
+		}
+		if v := EmbeddedVersion(data, product); v != "" {
+			return v, nil
+		}
+	}
+	return "", errors.New("version: no embedded build/config.yml")
+}
+
+// EmbeddedVersion reads info.version from the build/config.yml a Wails binary embeds, found by its
+// productName line.
+func EmbeddedVersion(bin []byte, product string) string {
+	re := regexp.MustCompile(`(?s)productName:\s*"` + regexp.QuoteMeta(product) + `".{0,600}?\n\s+version:\s*"([^"]+)"`)
+	if m := re.FindSubmatch(bin); m != nil {
+		return string(m[1])
+	}
+	return ""
 }
 
 // Parse keys each row by its path, since GearLever renames an entry on update (the name rides in
@@ -102,7 +170,18 @@ func Parse(installed, updates string) []manager.Pkg {
 }
 
 // Latest knows only that an update is available: the version stays unknown.
-func (*Manager) Latest(_ context.Context, p manager.Pkg, _ string) (manager.Release, error) {
+func (*Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.Release, error) {
+	if repo := p.Meta["repo"]; repo != "" {
+		var rel struct {
+			Tag string `json:"tag_name"`
+		}
+		if err := web.JSON(ctx, apiBase+"/repos/"+repo+"/releases/latest", "application/vnd.github+json", &rel); err != nil {
+			return manager.Release{}, fmt.Errorf("%s latest: %w", repo, err)
+		}
+		latest := strings.TrimPrefix(rel.Tag, "v")
+		c, ok := semverish.Compare(latest, p.Version)
+		return manager.Release{Decided: true, Outdated: ok && c > 0, Target: latest, Overall: latest}, nil
+	}
 	if p.Meta["pending"] != "" {
 		return manager.Release{Decided: true, Outdated: true, Target: "available"}, nil
 	}

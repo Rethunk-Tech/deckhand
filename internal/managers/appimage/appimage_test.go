@@ -1,8 +1,12 @@
 package appimage_test
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/appimage"
 )
 
@@ -24,5 +28,25 @@ func TestRunningDetectsGearLeverRefusal(t *testing.T) {
 	t.Parallel()
 	if !appimage.Running("Prism Launcher is running, skipping update") || appimage.Running("Updated to 11.1.2") {
 		t.Error("Running must match a skipped-because-running line only")
+	}
+}
+
+func TestEmbeddedVersionAndLatest(t *testing.T) {
+	t.Parallel()
+	bin := []byte("\x00junk\ninfo:\n  productName: \"Mortar\" # app\n  productIdentifier: \"x\"\n  version: \"0.10.0\" # only place\n\x00")
+	if v := appimage.EmbeddedVersion(bin, "Mortar"); v != "0.10.0" {
+		t.Fatalf("EmbeddedVersion = %q", v)
+	}
+	if v := appimage.EmbeddedVersion(bin, "Other"); v != "" {
+		t.Errorf("other product read %q", v)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"tag_name":"v0.9.1"}`)
+	}))
+	defer srv.Close()
+	defer appimage.SetAPIBase(srv.URL)()
+	rel, err := (&appimage.Manager{}).Latest(t.Context(), manager.Pkg{Version: "0.10.0", Meta: map[string]string{"repo": "o/r"}}, "")
+	if err != nil || !rel.Decided || rel.Outdated || rel.Overall != "0.9.1" {
+		t.Errorf("Latest = %+v, %v", rel, err)
 	}
 }

@@ -9,6 +9,7 @@ Notable changes to `deckhand`. The format follows
 ### Added
 
 - Read-only report across the Go, local-clone, cargo, uv and bun managers, as text or `--json`, with exit codes 0 to 3.
+- Report covers rustup, brew (with tap mirrors), flatpak, npm, dotnet tools, GearLever AppImages, tools.toml self-updaters, the bun runtime, a pinned Go toolchain, uv Pythons, snap and dnf (report only) and unowned PATH binaries, with lookups bounded.
 - `deckhand hold` pins a tool below a version or skips it, with an expiry date.
 - `tools.toml` and `tools.d/*.toml` describe third-party tools no manager covers.
 

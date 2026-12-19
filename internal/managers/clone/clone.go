@@ -1,0 +1,353 @@
+// Package clone reports and updates tools built from a local fleet clone.
+package clone
+
+import (
+	"bytes"
+	"context"
+	"debug/buildinfo"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"github.com/Rethunk-Tech/deckhand/internal/gitclone"
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
+	"github.com/Rethunk-Tech/deckhand/internal/sh"
+)
+
+const (
+	versionTimeout = 10 * time.Second
+	shortLen       = 12
+)
+
+// Manager is the local-clone manager.
+type Manager struct {
+	home string
+	path string
+}
+
+// New returns the manager for the calling process's PATH.
+func New() *Manager {
+	h, _ := os.UserHomeDir()
+	return &Manager{home: h, path: os.Getenv("PATH")}
+}
+
+// ID is the manager id used in MANAGER: and JSON.
+func (*Manager) ID() string { return "clone" }
+
+// Detect reports whether any clone root exists.
+func (*Manager) Detect() bool {
+	_, err := os.Stat(gitclone.GithubRoot)
+	return err == nil
+}
+
+// Prefixes lists no tree: a clone claims files, not directories.
+func (*Manager) Prefixes() []string { return nil }
+
+// Compare finds no order: git ancestry decides.
+func (*Manager) Compare(string, string) (int, bool) { return 0, false }
+
+// Ceiling places no ceiling on a commit.
+func (*Manager) Ceiling(string) (string, bool) { return "", true }
+
+var shaRE = regexp.MustCompile(`\b[0-9a-f]{7,40}\b`)
+
+// LastSHA returns the last 7-40 character hex run on the line.
+func LastSHA(line string) string {
+	all := shaRE.FindAllString(line, -1)
+	if len(all) == 0 {
+		return ""
+	}
+	return all[len(all)-1]
+}
+
+func isELF(path string) bool {
+	f, err := os.Open(path) //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	var magic [4]byte
+	n, _ := f.Read(magic[:])
+	return n == 4 && bytes.Equal(magic[:], []byte("\x7fELF"))
+}
+
+// Installed lists clone-built binaries in user PATH dirs and uv tools installed from a clone.
+func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
+	var pkgs []manager.Pkg
+	seen := map[string]bool{}
+	for dir := range strings.SplitSeq(m.path, string(os.PathListSeparator)) {
+		if dir == "" || seen[dir] || !strings.HasPrefix(dir, m.home+string(os.PathSeparator)) {
+			continue
+		}
+		seen[dir] = true
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range ents {
+			if p, ok := m.binary(ctx, filepath.Join(dir, e.Name())); ok {
+				pkgs = append(pkgs, p)
+			}
+		}
+	}
+	return append(pkgs, m.uvTools()...), nil
+}
+
+// binary claims a regular ELF file whose Go module or name maps to a fleet clone.
+func (*Manager) binary(ctx context.Context, file string) (manager.Pkg, bool) {
+	info, err := os.Lstat(file)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&0o111 == 0 || !isELF(file) {
+		return manager.Pkg{}, false
+	}
+	name := filepath.Base(file)
+	p := manager.Pkg{Name: name, Bins: []string{name}, Paths: map[string]string{name: file}, Meta: map[string]string{"bin": file}}
+	if bi, err := buildinfo.ReadFile(file); err == nil {
+		rev, modified := "", ""
+		for _, s := range bi.Settings {
+			switch s.Key {
+			case "vcs.revision":
+				rev = s.Value
+			case "vcs.modified":
+				modified = s.Value
+			}
+		}
+		dir, ok := gitclone.ForModule(bi.Main.Path)
+		if !ok || rev == "" {
+			return manager.Pkg{}, false
+		}
+		p.Version, p.Meta["rev"], p.Meta["modified"], p.Meta["dir"], p.Meta["main"] = short(rev), rev, modified, dir, bi.Path
+		p.Meta["go"] = "1"
+		return p, true
+	}
+	dir, ok := gitclone.ByName(name)
+	if !ok {
+		return manager.Pkg{}, false
+	}
+	vctx, cancel := context.WithTimeout(ctx, versionTimeout)
+	defer cancel()
+	out, err := sh.Run(vctx, "", nil, file, "--version")
+	if err != nil {
+		return manager.Pkg{}, false
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	rev := LastSHA(first)
+	if rev == "" {
+		return manager.Pkg{}, false
+	}
+	p.Version, p.Meta["rev"], p.Meta["dir"] = short(rev), rev, dir
+	return p, true
+}
+
+func short(rev string) string {
+	if len(rev) > shortLen {
+		return rev[:shortLen]
+	}
+	return rev
+}
+
+type uvReceipt struct {
+	Tool struct {
+		Requirements []struct {
+			Name string `toml:"name"`
+			Git  string `toml:"git"`
+		} `toml:"requirements"`
+		Entrypoints []struct {
+			Name        string `toml:"name"`
+			InstallPath string `toml:"install-path"`
+		} `toml:"entrypoints"`
+	} `toml:"tool"`
+}
+
+// uvTools finds uv tools whose requirement is a git+file clone and reads the installed commit from
+// the dist-info's direct_url.json.
+func (m *Manager) uvTools() []manager.Pkg {
+	var pkgs []manager.Pkg
+	recs, _ := filepath.Glob(filepath.Join(m.home, ".local", "share", "uv", "tools", "*", "uv-receipt.toml"))
+	for _, rec := range recs {
+		b, err := os.ReadFile(rec) //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
+		if err != nil {
+			continue
+		}
+		var r uvReceipt
+		if toml.Unmarshal(b, &r) != nil || len(r.Tool.Requirements) == 0 {
+			continue
+		}
+		req := r.Tool.Requirements[0]
+		dir, ok := strings.CutPrefix(req.Git, "file://")
+		if !ok {
+			continue
+		}
+		urls, _ := filepath.Glob(filepath.Join(filepath.Dir(rec), "lib", "python*", "site-packages", "*.dist-info", "direct_url.json"))
+		commit := ""
+		for _, u := range urls {
+			var d struct {
+				VCS struct {
+					Commit string `json:"commit_id"`
+				} `json:"vcs_info"`
+			}
+			if b, err := os.ReadFile(u); err == nil && json.Unmarshal(b, &d) == nil && d.VCS.Commit != "" { //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
+				commit = d.VCS.Commit
+			}
+		}
+		if commit == "" {
+			continue
+		}
+		p := manager.Pkg{
+			Name: req.Name, Version: short(commit), Paths: map[string]string{},
+			Meta: map[string]string{"rev": commit, "dir": dir, "uv": "1"},
+		}
+		for _, e := range r.Tool.Entrypoints {
+			p.Bins = append(p.Bins, e.Name)
+			p.Paths[e.Name] = e.InstallPath
+		}
+		pkgs = append(pkgs, p)
+	}
+	return pkgs
+}
+
+// Latest judges the installed commit against the clone's default branch.
+func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.Release, error) {
+	dir, rev := p.Meta["dir"], p.Meta["rev"]
+	branch, ok := gitclone.DefaultBranch(ctx, dir)
+	if !ok {
+		return manager.Release{Flags: []string{"untracked"}, Note: "clone has no default branch"}, nil
+	}
+	headOut, err := gitclone.Git(ctx, dir, "rev-parse", "refs/heads/"+branch)
+	if err != nil {
+		return manager.Release{}, fmt.Errorf("resolve %s in %s: %w", branch, dir, err)
+	}
+	head := strings.TrimSpace(headOut)
+	rel := manager.Release{Decided: true, Target: short(head), Overall: short(head)}
+	dirty := p.Meta["modified"] == "true"
+	known := isCommit(ctx, dir, rev)
+	switch {
+	case !known:
+		rel.Outdated, rel.Note = true, "installed commit unknown to the clone"
+	case sameCommit(head, rev):
+		if dirty {
+			rel.Flags = append(rel.Flags, "ahead")
+		}
+	case ancestor(ctx, dir, rev, head):
+		rel.Outdated = buildInputsChanged(ctx, dir, rev, head)
+	case deliberateBranch(ctx, dir, rev, branch):
+		rel.Flags = append(rel.Flags, "branch-build")
+	case ancestor(ctx, dir, head, rev):
+		rel.Flags = append(rel.Flags, "ahead")
+	default:
+		rel.Outdated = true
+	}
+	if rel.Outdated && m.service(dir, p) != "" {
+		rel.Flags = append(rel.Flags, "service")
+		rel.Note = m.service(dir, p)
+	}
+	return rel, nil
+}
+
+func sameCommit(a, b string) bool { return strings.HasPrefix(a, b) || strings.HasPrefix(b, a) }
+
+func isCommit(ctx context.Context, dir, rev string) bool {
+	_, err := gitclone.Git(ctx, dir, "cat-file", "-e", rev+"^{commit}")
+	return err == nil
+}
+
+// ancestor reports whether a is an ancestor of (or equal to) b.
+func ancestor(ctx context.Context, dir, a, b string) bool {
+	_, err := gitclone.Git(ctx, dir, "merge-base", "--is-ancestor", a, b)
+	return err == nil
+}
+
+// deliberateBranch reports whether rev is reachable from a local branch other than the default, or
+// from any worktree's HEAD.
+func deliberateBranch(ctx context.Context, dir, rev, def string) bool {
+	if out, err := gitclone.Git(ctx, dir, "branch", "--contains", rev, "--format=%(refname:short)"); err == nil {
+		for b := range strings.FieldsSeq(out) {
+			if b != def {
+				return true
+			}
+		}
+	}
+	out, err := gitclone.Git(ctx, dir, "worktree", "list", "--porcelain")
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(out) {
+		if h, ok := strings.CutPrefix(line, "HEAD "); ok && ancestor(ctx, dir, rev, strings.TrimSpace(h)) {
+			return true
+		}
+	}
+	return false
+}
+
+// buildInputsChanged reports whether the commits between from and to touch a file the build reads.
+func buildInputsChanged(ctx context.Context, dir, from, to string) bool {
+	out, err := gitclone.Git(ctx, dir, "diff", "--name-only", from, to)
+	if err != nil {
+		return true
+	}
+	lang := language(dir)
+	return slices.ContainsFunc(strings.Fields(out), func(f string) bool { return IsBuildInput(lang, f) })
+}
+
+func language(dir string) string {
+	for _, c := range []struct{ file, lang string }{
+		{"go.mod", "go"}, {"Cargo.toml", "rust"}, {"package.json", "node"}, {"pyproject.toml", "python"},
+	} {
+		if _, err := os.Stat(filepath.Join(dir, c.file)); err == nil {
+			return c.lang
+		}
+	}
+	return ""
+}
+
+// IsBuildInput reports whether a changed file can alter the built binary of a repo in lang.
+func IsBuildInput(lang, file string) bool {
+	if strings.HasSuffix(file, "_test.go") || strings.HasPrefix(file, "testdata/") || strings.Contains(file, "/testdata/") ||
+		strings.HasPrefix(file, "tests/") || strings.HasPrefix(file, "docs/") {
+		return false
+	}
+	root := !strings.Contains(file, "/")
+	if root && strings.HasSuffix(file, ".md") {
+		return false
+	}
+	base := filepath.Base(file)
+	switch lang {
+	case "go", "rust":
+		return true
+	case "node":
+		return base == "package.json" || strings.HasPrefix(base, "bun.lock") || strings.HasSuffix(base, "-lock.json") ||
+			strings.HasPrefix(file, "src/") || strings.HasPrefix(file, "cmd/") || base == "Makefile" || base == "justfile"
+	case "python":
+		return base == "pyproject.toml" || base == "uv.lock" || (strings.HasSuffix(file, ".py") && !strings.HasPrefix(base, "test_")) ||
+			base == "Makefile" || base == "justfile"
+	}
+	return strings.HasPrefix(file, "cmd/") || base == "Makefile" || base == "justfile"
+}
+
+// service names the deploy script or user unit that makes a binary swap insufficient, else "".
+func (m *Manager) service(dir string, p manager.Pkg) string {
+	if _, err := os.Stat(filepath.Join(dir, "scripts", "deploy.sh")); err == nil {
+		return "run " + filepath.Join(dir, "scripts", "deploy.sh") + " (a service: units and helper scripts go stale otherwise)"
+	}
+	units, _ := filepath.Glob(filepath.Join(m.home, ".config", "systemd", "user", "*.service"))
+	for _, u := range units {
+		b, err := os.ReadFile(u) //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
+		if err != nil {
+			continue
+		}
+		for _, bin := range p.Paths {
+			for line := range strings.Lines(string(b)) {
+				if strings.HasPrefix(line, "ExecStart=") && strings.Contains(line, bin) {
+					return "runs as " + filepath.Base(u) + "; deploy it instead of swapping the binary"
+				}
+			}
+		}
+	}
+	return ""
+}

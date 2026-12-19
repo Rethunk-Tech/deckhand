@@ -1,0 +1,44 @@
+// Package web is the one capped HTTP client the registry lookups share.
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"time"
+
+	httpkit "github.com/Rethunk-Tech/go-httpkit"
+)
+
+var client = &http.Client{
+	Timeout:   30 * time.Second,
+	Transport: &httpkit.Transport{UserAgent: "deckhand"},
+}
+
+// JSON GETs url and decodes the JSON body into out.
+func JSON(ctx context.Context, url, accept string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return fmt.Errorf("request %s: %w", url, err)
+	}
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	if err := httpkit.DoJSON(client, req, out, httpkit.JSONOptions{}); err != nil {
+		return fmt.Errorf("get %s: %w", url, err)
+	}
+	return nil
+}
+
+// Text GETs url and returns the body.
+func Text(ctx context.Context, url string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return "", fmt.Errorf("request %s: %w", url, err)
+	}
+	b, err := httpkit.DoCapped(client, req, httpkit.DefaultJSONLimit, nil)
+	if err != nil {
+		return "", fmt.Errorf("get %s: %w", url, err)
+	}
+	return string(b), nil
+}

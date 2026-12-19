@@ -27,6 +27,22 @@ func TestBuildJoinsListAndCheck(t *testing.T) {
 	}
 }
 
+func TestLowercaseCheckAndFailedCheck(t *testing.T) {
+	t.Parallel()
+	m := rustup.New()
+	chk := rustup.ParseCheck("stable-x86_64-unknown-linux-gnu - update available : 1.100.1 (abc 2026-11-25) -> 1.101.0 (def 2026-12-20)\n")
+	if v := m.Build("stable-x86_64-unknown-linux-gnu\n", chk)[0]; v.Meta["outdated"] == "" || v.Meta["latest"] != "1.101.0" {
+		t.Errorf("lowercase line not parsed: %+v", v)
+	}
+	pkgs := m.Build("stable-x86_64-unknown-linux-gnu\n1.100.1-x86_64-unknown-linux-gnu\n", nil)
+	if s := pkgs[0]; len(s.Flags) != 0 || s.Meta["degraded"] == "" {
+		t.Errorf("channel after failed check = %+v", s)
+	}
+	if p := pkgs[1]; len(p.Flags) != 1 || p.Flags[0] != "pinned" {
+		t.Errorf("version toolchain = %+v", p)
+	}
+}
+
 func TestInstalledAgainstRealRustup(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("rustup"); err != nil {

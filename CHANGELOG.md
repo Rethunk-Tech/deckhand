@@ -25,6 +25,7 @@ Notable changes to `deckhand`. The format follows
 - `.deckhand.toml` at a clone's root, read from the built branch, overrides the version command, recipe, generate step and prefix variable.
 
 ### Fixed
+- rustup: `rustup check` lines match case-insensitively (1.29 prints `update available`), and only version-named toolchains are `pinned`; a failed check leaves channels with latest unknown and marks the report degraded.
 - rustup rows stay listed when `rustup check` cannot reach the network, with latest unknown.
 - Up-to-date system and nightly rows count as current, self-updating uv tools show their latest, and GitHub release lookups authenticate through gh (the anonymous API limit left Mortar unknown).
 - snap: rows show the pending refresh version, or the installed one, as latest instead of unknown.
@@ -42,6 +43,7 @@ Notable changes to `deckhand`. The format follows
 [Unreleased]: https://github.com/Rethunk-Tech/deckhand/commits/main
 
 ### Fixed
+- rustup: `rustup check` lines match case-insensitively (1.29 prints `update available`), and only version-named toolchains are `pinned`; a failed check leaves channels with latest unknown and marks the report degraded.
 - rustup rows stay listed when `rustup check` cannot reach the network, with latest unknown.
 - Up-to-date system and nightly rows count as current, self-updating uv tools show their latest, and GitHub release lookups authenticate through gh (the anonymous API limit left Mortar unknown).
 - npm updates of a package published to another registry (GitHub Packages) install from that registry with its token.

@@ -38,7 +38,7 @@ func (*Manager) Detect() bool { _, err := exec.LookPath("rustup"); return err ==
 // Prefixes lists rustup's toolchain tree; the proxies in ~/.cargo/bin fall under cargo's.
 func (m *Manager) Prefixes() []string { return []string{filepath.Join(m.home, ".rustup")} }
 
-var checkRE = regexp.MustCompile(`^(\S+) - (up to date|Update available)\s*: (\S+)(?: \([^)]*\))?(?: -> (\S+))?`)
+var checkRE = regexp.MustCompile(`(?i)^(\S+) - (up to date|update available)\s*: (\S+)(?: \([^)]*\))?(?: -> (\S+))?`)
 
 type verdict struct {
 	version, latest string
@@ -54,7 +54,7 @@ func ParseCheck(out string) map[string]verdict {
 		if m == nil {
 			continue
 		}
-		v := verdict{version: m[3], latest: m[3], outdated: m[2] != "up to date"}
+		v := verdict{version: m[3], latest: m[3], outdated: !strings.EqualFold(m[2], "up to date")}
 		if m[4] != "" {
 			v.latest = m[4]
 		}
@@ -74,7 +74,7 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	chk, err := sh.Run(ctx, "", nil, "rustup", "check")
 	var ee *exec.ExitError
 	if err != nil && (!errors.As(err, &ee) || ee.ExitCode() != 100) {
-		chk = ""
+		return m.Build(list, nil), nil
 	}
 	return m.Build(list, ParseCheck(chk)), nil
 }
@@ -98,8 +98,14 @@ func (m *Manager) Build(list string, checks map[string]verdict) []manager.Pkg {
 			if v.outdated {
 				p.Meta["outdated"] = "1"
 			}
+		} else if isChannel(full) {
+			// A channel absent from the check output has latest unknown; a nil map means the check failed.
+			if checks == nil {
+				p.Meta["degraded"] = "1"
+				p.Note = "rustup check failed"
+			}
 		} else {
-			// A pinned toolchain (1.100.1) is not tracked by rustup check.
+			// A version-named toolchain (1.100.1) is pinned and not tracked by rustup check.
 			p.Version, _, _ = strings.Cut(full, "-")
 			p.Flags = append(p.Flags, "pinned")
 			p.Note = "pinned toolchain, not updated"
@@ -114,6 +120,15 @@ func (m *Manager) Build(list string, checks map[string]verdict) []manager.Pkg {
 		})
 	}
 	return pkgs
+}
+
+func isChannel(full string) bool {
+	for _, c := range []string{"stable", "beta", "nightly"} {
+		if strings.HasPrefix(full, c) {
+			return true
+		}
+	}
+	return false
 }
 
 func cond(b bool) string {

@@ -1,7 +1,7 @@
 name: CI
 
-# The gate on every pull request and every push to main. There is no release workflow: this is a
-# library, and a release is a git tag that consumers require by version.
+# The gate on every pull request and every push to main. A release is a v* tag, published by
+# release.yml.
 on:
   pull_request:
   push:
@@ -17,6 +17,9 @@ concurrency:
 
 jobs:
   gate:
+    permissions:
+      contents: read
+      actions: write # setup-go deletes the cache entry it superseded
     # The same `gate` a contributor runs. A check that exists only in this file does not run locally.
     runs-on: ubuntu-latest
     timeout-minutes: 20

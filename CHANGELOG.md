@@ -10,6 +10,7 @@ Notable changes to `deckhand`. The format follows
 - android: package updates run `android sdk install` (sdkmanager is deprecated in cmdline-tools 24), keeping `sdkmanager` only when the `android` binary is absent.
 
 ### Fixed
+- clone: a clone that installs several binaries is one row named after the clone, listing them all; update rebuilds each.
 - report: an up-to-date `self` row is current even with an explanatory note; problem flags (lookup-failed, held) keep it in info.
 
 ### Added

@@ -302,3 +302,18 @@ func TestUVInstallArgsKeepTheReceiptsPythonAndExtras(t *testing.T) {
 		t.Errorf("args = %q, want %q", got, want)
 	}
 }
+
+func TestGroupByCloneNamesOneRowPerClone(t *testing.T) {
+	t.Parallel()
+	mk := func(bin, rev string) manager.Pkg {
+		return manager.Pkg{Name: bin, Bins: []string{bin}, Paths: map[string]string{bin: "/b/" + bin},
+			Meta: map[string]string{"dir": "/src/mortar-discord", "rev": rev, "main": "./cmd/" + bin}}
+	}
+	got := clone.GroupByClone([]manager.Pkg{mk("a", "r1"), mk("a-bot", "r1"), mk("other", "r2")})
+	if len(got) != 2 || got[0].Name != "mortar-discord" || len(got[0].Bins) != 2 || got[0].Meta["main:a-bot"] != "./cmd/a-bot" {
+		t.Errorf("grouped = %+v", got)
+	}
+	if got[1].Name != "other" {
+		t.Errorf("a lone binary keeps its name: %+v", got[1])
+	}
+}

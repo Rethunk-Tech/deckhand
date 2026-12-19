@@ -7,3 +7,6 @@ func (m *Manager) UVTools() []manager.Pkg { return m.uvTools() }
 
 // UVInstallArgs exposes uvInstallArgs to the external test package.
 func UVInstallArgs(p manager.Pkg, dir, branch string) []string { return uvInstallArgs(p, dir, branch) }
+
+// GroupByClone exposes groupByClone to the external test package.
+func GroupByClone(p []manager.Pkg) []manager.Pkg { return groupByClone(p) }

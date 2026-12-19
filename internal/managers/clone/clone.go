@@ -97,7 +97,35 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 			}
 		}
 	}
-	return append(pkgs, m.uvTools()...), nil
+	return append(groupByClone(pkgs), m.uvTools()...), nil
+}
+
+// groupByClone folds binaries built from one clone commit into a single package named after the
+// clone, keeping each binary's main package in Meta "main:BIN" for Update.
+func groupByClone(pkgs []manager.Pkg) []manager.Pkg {
+	var out []manager.Pkg
+	at := map[string]int{}
+	for _, p := range pkgs {
+		key := p.Meta["dir"] + "\x00" + p.Meta["rev"] + "\x00" + p.Meta["modified"]
+		i, ok := at[key]
+		if !ok {
+			at[key] = len(out)
+			out = append(out, p)
+			continue
+		}
+		g := out[i]
+		if len(g.Bins) == 1 {
+			g.Name = filepath.Base(g.Meta["dir"])
+			g.Meta["main:"+g.Bins[0]] = g.Meta["main"]
+		}
+		g.Bins = append(g.Bins, p.Bins...)
+		for b, f := range p.Paths {
+			g.Paths[b] = f
+		}
+		g.Meta["main:"+p.Bins[0]] = p.Meta["main"]
+		out[i] = g
+	}
+	return out
 }
 
 // binary claims a regular ELF file whose Go module or name maps to a fleet clone.

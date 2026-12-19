@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -157,7 +158,21 @@ func (m *Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, 
 	if err != nil {
 		return "", err
 	}
-	return m.build(ctx, p, cfg, wt, filepath.Join(scratch, "stage"))
+	var log strings.Builder
+	for _, b := range p.Bins {
+		one := p
+		one.Bins = []string{b}
+		one.Meta = maps.Clone(p.Meta)
+		if main, ok := p.Meta["main:"+b]; ok {
+			one.Meta["main"] = main
+		}
+		out, err := m.build(ctx, one, cfg, wt, filepath.Join(scratch, "stage", b))
+		log.WriteString(out)
+		if err != nil {
+			return log.String(), err
+		}
+	}
+	return log.String(), nil
 }
 
 // uvInstallArgs reinstalls a clone tool pinned to the branch, keeping the receipt's python, extras

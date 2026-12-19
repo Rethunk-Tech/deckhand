@@ -455,11 +455,7 @@ func resolve(ctx context.Context, m manager.Manager, r *Row, o Options) error {
 		capMax = h.Max
 	}
 	if capMax != "" {
-		r.pkg.Meta = maps.Clone(r.pkg.Meta)
-		if r.pkg.Meta == nil {
-			r.pkg.Meta = map[string]string{}
-		}
-		r.pkg.Meta["hold_max"] = capMax
+		setHoldMax(r, capMax)
 		if c, ok := ord.Compare(capMax, ceil); ok && c < 0 {
 			ceil = capMax
 		}
@@ -477,15 +473,8 @@ func resolve(ctx context.Context, m manager.Manager, r *Row, o Options) error {
 	r.Note = joinNote(r.Note, rel.Note)
 	r.Latest = cond(rel.Overall == "", Unknown, rel.Overall)
 	if rel.Decided {
-		if rel.Outdated && !rel.Major {
-			// A manager that judges outdatedness itself never saw the hold ceiling or the major gate.
-			if c, ok := ord.Compare(rel.Target, ceil); ok && c > 0 {
-				if h, ok := ord.Compare(rel.Target, capMax); capMax != "" && ok && h > 0 {
-					addFlag(r, "held")
-					return nil
-				}
-				rel.Major = true
-			}
+		if gateDecided(r, ord, &rel, ceil, capMax) {
+			return nil
 		}
 		switch {
 		case rel.Outdated && rel.Major:
@@ -496,6 +485,32 @@ func resolve(ctx context.Context, m manager.Manager, r *Row, o Options) error {
 		return nil
 	}
 	return targets(ctx, m, r, ord, rel, ceil, capMax)
+}
+
+// setHoldMax records the ceiling on a private copy of the row's meta.
+func setHoldMax(r *Row, capMax string) {
+	r.pkg.Meta = maps.Clone(r.pkg.Meta)
+	if r.pkg.Meta == nil {
+		r.pkg.Meta = map[string]string{}
+	}
+	r.pkg.Meta["hold_max"] = capMax
+}
+
+// gateDecided applies the hold ceiling and major gate to a verdict the manager judged itself; it
+// reports true when the hold blocks the target.
+func gateDecided(r *Row, ord ordering, rel *manager.Release, ceil, capMax string) bool {
+	if !rel.Outdated || rel.Major {
+		return false
+	}
+	if c, ok := ord.Compare(rel.Target, ceil); !ok || c <= 0 {
+		return false
+	}
+	if c, ok := ord.Compare(rel.Target, capMax); capMax != "" && ok && c > 0 {
+		addFlag(r, "held")
+		return true
+	}
+	rel.Major = true
+	return false
 }
 
 // unorderable puts a row whose version pair cannot be ordered in info with an unknown version.

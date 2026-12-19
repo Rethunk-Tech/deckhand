@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strings"
+	"text/tabwriter"
 )
 
 // WriteJSON writes the whole report; every row is present whatever the text output shows.
@@ -17,26 +19,35 @@ func WriteJSON(w io.Writer, rep Report) error {
 	return nil
 }
 
-// WriteText lists the rows that need attention, or every row with all.
+// WriteText lists the rows that need attention, or every row with all. Each section is a table
+// aligned to its own widest cell, with the home directory shown as ~.
 func WriteText(w io.Writer, rep Report, all bool) {
+	home, _ := os.UserHomeDir()
+	short := func(s string) string {
+		if home == "" {
+			return s
+		}
+		return strings.ReplaceAll(s, home+"/", "~/")
+	}
 	section := func(title string, rows []Row) {
 		if len(rows) == 0 {
 			return
 		}
 		fmt.Fprintf(w, "%s:\n", title)
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		for _, r := range rows {
-			fmt.Fprintf(w, "  %-34s %-12s -> %-12s", r.Key, r.Installed, nonEmpty(r.Target, r.Latest))
+			latest := nonEmpty(r.Target, r.Latest)
 			if r.MajorTarget != "" {
-				fmt.Fprintf(w, " major %s", r.MajorTarget)
+				latest += " (major " + r.MajorTarget + ")"
 			}
+			flags := ""
 			if len(r.Flags) > 0 {
-				fmt.Fprintf(w, " [%s]", strings.Join(r.Flags, ","))
+				flags = "[" + strings.Join(r.Flags, ",") + "]"
 			}
-			if r.Note != "" {
-				fmt.Fprintf(w, " %s", r.Note)
-			}
-			fmt.Fprintln(w)
+			line := strings.TrimRight(strings.Join([]string{"", short(r.Key), r.Installed, "->", latest, flags, short(r.Note)}, "\t"), "\t")
+			fmt.Fprintln(tw, line)
 		}
+		_ = tw.Flush()
 	}
 	section("actionable", rep.Actionable)
 	section("major (needs --major)", onlyMajor(rep))

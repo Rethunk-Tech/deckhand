@@ -55,7 +55,7 @@ type Report struct {
 }
 
 // infoFlags always send a row to info.
-var infoFlags = []string{"ghost", "service", "branch-build", "self", "untracked", "unresearched", "unowned", "pinned", "system"}
+var infoFlags = []string{"ghost", "service", "branch-build", "self", "untracked", "unresearched", "unowned", "pinned", "system", "nightly"}
 
 // Options configure Collect.
 type Options struct {
@@ -64,6 +64,38 @@ type Options struct {
 	Now      time.Time
 	// Filters are [MANAGER:]TOOL; empty means every tool.
 	Filters []string
+}
+
+// maxLookups bounds the registry lookups in flight.
+const maxLookups = 24
+
+// addLookups adds a row for each filter no row matches, from a manager that can look one tool up
+// (dnf: a name rpm owns reports current and `system`). A filter qualified with another manager is left alone.
+func addLookups(ctx context.Context, rows []Row, o Options) []Row {
+	for _, f := range o.Filters {
+		mgr, tool, qualified := strings.Cut(f, ":")
+		if !qualified {
+			mgr, tool = "", f
+		}
+		if slices.ContainsFunc(rows, func(r Row) bool {
+			return (mgr == "" || r.Manager == mgr) && (r.Tool == tool || slices.Contains(r.Bins, tool))
+		}) {
+			continue
+		}
+		for _, m := range o.Managers {
+			lk, ok := m.(manager.Looker)
+			if !ok || (mgr != "" && mgr != m.ID()) {
+				continue
+			}
+			if p, ok := lk.Lookup(ctx, tool); ok {
+				r := newRow(m, p)
+				r.Latest = r.Installed
+				rows = append(rows, r)
+				break
+			}
+		}
+	}
+	return rows
 }
 
 // ErrNoTool is returned when a filter matches nothing.
@@ -94,6 +126,13 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 	var rep Report
 	rep.Managers = []ManagerStatus{}
 	claimed := map[string]bool{}
+	var fence manager.Fence
+	for _, l := range lists {
+		fence.All = append(fence.All, l.m.Prefixes()...)
+		if l.err != nil {
+			fence.Failed = append(fence.Failed, l.m.Prefixes()...)
+		}
+	}
 	var rows []Row
 	answered := 0
 	for _, l := range lists {
@@ -103,6 +142,9 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 			rep.Degraded = true
 		} else {
 			answered++
+			if sc, ok := l.m.(manager.Scanner); ok {
+				l.pkgs = sc.Scan(claimed, fence)
+			}
 			for _, p := range claim(l.pkgs, claimed) {
 				rows = append(rows, newRow(l.m, p))
 			}
@@ -112,6 +154,7 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 	if answered == 0 {
 		return rep, ErrNoManager
 	}
+	rows = addLookups(ctx, rows, o)
 	rows, err := filter(rows, o.Filters, rep.Managers)
 	if err != nil {
 		return rep, err
@@ -123,8 +166,11 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 		byID[m.ID()] = m
 	}
 	latestErr := make([]error, len(rows))
+	sem := make(chan struct{}, maxLookups)
 	for i := range rows {
 		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
 			defer recoverInto(&latestErr[i])
 			latestErr[i] = resolve(ctx, byID[rows[i].Manager], &rows[i], o)
 		})

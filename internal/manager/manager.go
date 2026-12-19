@@ -6,6 +6,7 @@ import (
 	"context"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 
 	semverish "github.com/Rethunk-Tech/go-semverish"
@@ -147,4 +148,48 @@ func (c *Cache) Get(key string, fetch func() ([]string, error)) ([]string, error
 	}
 	c.m[key] = v
 	return v, nil
+}
+
+// Judge is embedded by a manager that decides outdatedness itself, with no orderable pair.
+type Judge struct{}
+
+// Compare finds no order.
+func (Judge) Compare(string, string) (int, bool) { return 0, false }
+
+// Ceiling places no ceiling.
+func (Judge) Ceiling(string) (string, bool) { return "", true }
+
+// Fence tells a Scanner which trees other managers own. Failed holds the prefixes of managers
+// whose Installed failed: nothing under them is reported, since their claims are unknown.
+type Fence struct{ Failed, All []string }
+
+// Under reports whether path is inside any of trees.
+func Under(path string, trees []string) bool {
+	for _, t := range trees {
+		if t != "" && (path == t || strings.HasPrefix(path, strings.TrimRight(t, "/")+"/")) {
+			return true
+		}
+	}
+	return false
+}
+
+// Scanner is implemented by the manager that reports what no other claimed (unowned).
+type Scanner interface {
+	Scan(claimed map[string]bool, fence Fence) []Pkg
+}
+
+// Looker is implemented by a manager that can describe one named tool on demand.
+type Looker interface {
+	Lookup(ctx context.Context, name string) (Pkg, bool)
+}
+
+// WithinMax reports whether latest may be offered under the row's hold ceiling ("hold_max" in
+// Meta): an unparseable pair is not blocked.
+func WithinMax(p Pkg, latest string) bool {
+	ceil := p.Meta["hold_max"]
+	if ceil == "" {
+		return true
+	}
+	c, ok := semverish.Compare(latest, ceil)
+	return !ok || c <= 0
 }

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/managers/bun"
+	"github.com/Rethunk-Tech/deckhand/internal/npmreg"
 )
 
 func TestParseTreeAndFilter(t *testing.T) {
@@ -15,7 +16,7 @@ func TestParseTreeAndFilter(t *testing.T) {
 		t.Fatalf("Parse = %+v", pkgs)
 	}
 	all := map[string]json.RawMessage{"1.0.0": nil, "1.1.0": nil, "2.0.0-alpha.1": nil, "3.0.0": nil}
-	if got := bun.Filter(all, "1.1.0", "1.0.0"); len(got) != 2 {
+	if got := npmreg.Filter(all, "1.1.0", "1.0.0"); len(got) != 2 {
 		t.Errorf("Filter = %v: want versions up to the latest tag, no prereleases", got)
 	}
 }

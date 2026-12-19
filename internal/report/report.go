@@ -52,10 +52,13 @@ type Report struct {
 	Current    []Row           `json:"current"`
 	Managers   []ManagerStatus `json:"managers"`
 	Degraded   bool            `json:"degraded"`
+	// Held maps a manager id to the tools its unexpired holds name, before any filter: apply pins
+	// them in a manager that can, so a named upgrade cannot move a held dependency.
+	Held map[string][]string `json:"-"`
 }
 
 // infoFlags always send a row to info.
-var infoFlags = []string{"ghost", "service", "branch-build", "self", "untracked", "unresearched", "unowned", "pinned", "system", "nightly"}
+var infoFlags = []string{"ghost", "service", "branch-build", "self", "untracked", "unresearched", "unowned", "pinned", "system", "nightly", "blocked"}
 
 // Options configure Collect.
 type Options struct {
@@ -64,6 +67,8 @@ type Options struct {
 	Now      time.Time
 	// Filters are [MANAGER:]TOOL; empty means every tool.
 	Filters []string
+	// Major is set by `apply --major`: a major update of a dependency clears `blocked by major`.
+	Major bool
 }
 
 // maxLookups bounds the registry lookups in flight.
@@ -155,6 +160,7 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 		return rep, ErrNoManager
 	}
 	rows = addLookups(ctx, rows, o)
+	rep.Held = heldTools(rows, o)
 	rows, err := filter(rows, o.Filters, rep.Managers)
 	if err != nil {
 		return rep, err
@@ -181,11 +187,56 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 			setLatestError(&rep, rows[i].Manager, e)
 		}
 	}
+	annotateBlocked(rows, o.Major)
 	rep.Actionable, rep.Major, rep.Info, rep.Current = []Row{}, []Row{}, []Row{}, []Row{}
 	for _, r := range rows {
 		bucket(&rep, r)
 	}
 	return rep, nil
+}
+
+// Pkg is the manager's own record of the row, which its Update takes.
+func (r Row) Pkg() manager.Pkg { return r.pkg }
+
+func heldTools(rows []Row, o Options) map[string][]string {
+	out := map[string][]string{}
+	for _, r := range rows {
+		if h, ok := o.Holds.Find(r.Manager, r.Tool, r.Bins...); ok && !h.Expired(o.Now) {
+			out[r.Manager] = append(out[r.Manager], r.Tool)
+		}
+	}
+	return out
+}
+
+// annotateBlocked marks a row that moves a dependency another row holds back: brew refuses to
+// upgrade past a pinned dependency, so the row would fail where the report promised success.
+// A major dependency blocks only without --major. Its own dependencies' outdated rows still move.
+func annotateBlocked(rows []Row, major bool) {
+	byKey := map[string]*Row{}
+	for i := range rows {
+		byKey[rows[i].Key] = &rows[i]
+	}
+	for i := range rows {
+		r := &rows[i]
+		if r.Target == "" && r.MajorTarget == "" {
+			continue
+		}
+		for dep := range strings.SplitSeq(r.pkg.Meta["deps"], ",") {
+			d := byKey[r.Manager+":"+dep]
+			switch {
+			case dep == "" || d == nil:
+			case slices.Contains(d.Flags, "held"):
+				blockRow(r, "blocked by hold on "+dep)
+			case d.MajorTarget != "" && d.Target == "" && !major:
+				blockRow(r, "blocked by major on "+dep)
+			}
+		}
+	}
+}
+
+func blockRow(r *Row, why string) {
+	addFlag(r, "blocked")
+	r.Note = joinNote(r.Note, why)
 }
 
 func recoverInto(err *error) {
@@ -354,7 +405,10 @@ func resolve(ctx context.Context, m manager.Manager, r *Row, o Options) error {
 	r.Note = joinNote(r.Note, rel.Note)
 	r.Latest = cond(rel.Overall == "", Unknown, rel.Overall)
 	if rel.Decided {
-		if rel.Outdated {
+		switch {
+		case rel.Outdated && rel.Major:
+			r.MajorTarget = rel.Target
+		case rel.Outdated:
 			r.Target = rel.Target
 		}
 		return nil

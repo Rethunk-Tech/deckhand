@@ -198,3 +198,44 @@ func replace(dest, staged string) error {
 	}
 	return nil
 }
+
+// Cleanup removes the scratch builds a died run left, and the worktree each registered in its clone.
+func (m *Manager) Cleanup(ctx context.Context) error {
+	root := filepath.Join(m.home, ".cache", "deckhand", "build")
+	ents, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", root, err)
+	}
+	var errs []error
+	for _, e := range ents {
+		scratch := filepath.Join(root, e.Name())
+		repo := worktreeOwner(filepath.Join(scratch, "src", ".git"))
+		if err := os.RemoveAll(scratch); err != nil {
+			errs = append(errs, fmt.Errorf("remove %s: %w", scratch, err))
+			continue
+		}
+		if repo != "" {
+			if _, err := gitclone.Git(ctx, repo, "worktree", "prune"); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// worktreeOwner reads a linked worktree's .git file ("gitdir: CLONE/.git/worktrees/NAME") and
+// returns CLONE, or "" when it is not one.
+func worktreeOwner(dotGit string) string {
+	b, err := os.ReadFile(dotGit) //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
+	if err != nil {
+		return ""
+	}
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
+	if !ok {
+		return ""
+	}
+	return filepath.Dir(filepath.Dir(filepath.Dir(gitdir)))
+}

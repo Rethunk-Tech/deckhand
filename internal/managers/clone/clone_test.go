@@ -145,3 +145,77 @@ func TestLastSHAAndRecipeAndSameBuild(t *testing.T) {
 		t.Error("a dropped or added build tag must fail")
 	}
 }
+
+// buildClone makes a one-binary Go repo whose `make install` builds x into $(PREFIX)/bin, plus an
+// installed copy of its first commit, and returns the clone, the installed path and the package.
+func buildClone(t *testing.T) (dir string, p manager.Pkg) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	dir = t.TempDir()
+	git(t, dir, "init", "-b", "main")
+	commit(t, dir, "go.mod", "module example.invalid/x\n\ngo 1.22\n")
+	commit(t, dir, "Makefile", "install:\n\tgo build -tags=$(TAGS) -o $(PREFIX)/bin/x .\n")
+	commit(t, dir, "main.go", "package main\n\nfunc main() {}\n")
+	dest := filepath.Join(t.TempDir(), "x")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=true", "-o", dest, ".")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("seed build: %v\n%s", err, out)
+	}
+	return dir, manager.Pkg{Name: "x", Bins: []string{"x"}, Paths: map[string]string{"x": dest}, Meta: map[string]string{"dir": dir, "main": "example.invalid/x"}}
+}
+
+func TestUpdateBuildsStagedAndReplacesTheClaimedPath(t *testing.T) {
+	dir, p := buildClone(t)
+	dest := p.Paths["x"]
+	before, _ := os.ReadFile(dest)
+	commit(t, dir, "main.go", "package main\n\nfunc main() { println(1) }\n")
+	if out, err := clone.New().Update(t.Context(), p, ""); err != nil {
+		t.Fatalf("Update: %v\n%s", err, out)
+	}
+	after, _ := os.ReadFile(dest)
+	if string(before) == string(after) {
+		t.Error("the claimed binary did not change")
+	}
+	home, _ := os.UserHomeDir()
+	if left, _ := os.ReadDir(filepath.Join(home, ".cache", "deckhand", "build")); len(left) != 0 {
+		t.Errorf("scratch left behind: %v", left)
+	}
+	if wts := git(t, dir, "worktree", "list"); strings.Count(wts, "\n") != 0 {
+		t.Errorf("worktree left registered:\n%s", wts)
+	}
+}
+
+func TestUpdateRefusesADegradedBuild(t *testing.T) {
+	dir, p := buildClone(t)
+	dest := p.Paths["x"]
+	before, _ := os.ReadFile(dest)
+	// A recipe that exits 0 but builds with a tag the installed binary lacks.
+	commit(t, dir, "Makefile", "install:\n\tgo build -tags=degraded -o $(PREFIX)/bin/x .\n")
+	out, err := clone.New().Update(t.Context(), p, "")
+	if err == nil || !strings.Contains(err.Error(), "build tags changed") {
+		t.Fatalf("Update = %v\n%s", err, out)
+	}
+	if after, _ := os.ReadFile(dest); string(before) != string(after) {
+		t.Error("a degraded build replaced the good binary")
+	}
+}
+
+func TestCleanupRemovesADiedRunsScratchAndWorktree(t *testing.T) {
+	dir, _ := buildClone(t)
+	home, _ := os.UserHomeDir()
+	scratch := filepath.Join(home, ".cache", "deckhand", "build", "x-1")
+	if err := os.MkdirAll(scratch, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "worktree", "add", "--detach", filepath.Join(scratch, "src"), "main")
+	if err := clone.New().Cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(scratch); err == nil {
+		t.Error("scratch survived")
+	}
+	if wts := git(t, dir, "worktree", "list"); strings.Count(wts, "\n") != 0 {
+		t.Errorf("worktree still registered:\n%s", wts)
+	}
+}

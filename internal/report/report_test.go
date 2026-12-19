@@ -3,6 +3,7 @@ package report_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -95,5 +96,33 @@ func TestLookupFailureKeepsTheRowAndFilterRejectsTypos(t *testing.T) {
 	_, err := report.Collect(t.Context(), report.Options{Managers: []manager.Manager{m}, Filters: []string{"nope"}})
 	if !errors.Is(err, report.ErrNoTool) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestBlockedByDependency(t *testing.T) {
+	t.Parallel()
+	app := pkg("app", "1.0.0")
+	app.Meta = map[string]string{"deps": "dep"}
+	m := table{id: "t", all: []string{"1.0.0", "1.1.0", "2.0.0"}, pkgs: []manager.Pkg{app, pkg("dep", "1.1.0")}}
+	note := func(rep report.Report) string {
+		for _, r := range rep.Info {
+			if r.Tool == "app" && slices.Contains(r.Flags, "blocked") {
+				return r.Note
+			}
+		}
+		return ""
+	}
+	if n := note(collect(t, m, hold.File{})); n != "blocked by major on dep" {
+		t.Errorf("major dep without --major: %q", n)
+	}
+	rep, err := report.Collect(t.Context(), report.Options{Managers: []manager.Manager{m}, Major: true, Now: time.Now()})
+	if err != nil || note(rep) != "" {
+		t.Errorf("--major clears the block: %v %+v", err, rep.Info)
+	}
+	if n := note(collect(t, m, hold.File{Holds: []hold.Hold{{Tool: "dep", Skip: true}}})); n != "blocked by hold on dep" {
+		t.Errorf("held dep: %q", n)
+	}
+	if rep := collect(t, m, hold.File{Holds: []hold.Hold{{Tool: "dep", Skip: true}}}, "t:app"); len(rep.Held["t"]) != 1 {
+		t.Errorf("Held names the hold before any filter: %v", rep.Held)
 	}
 }

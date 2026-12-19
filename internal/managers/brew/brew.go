@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	semverish "github.com/Rethunk-Tech/go-semverish"
@@ -28,12 +29,16 @@ type Manager struct {
 	cache  manager.Cache
 	prefix string
 	mirror string
+	state  string
 }
 
 // New returns the manager for the standard Linuxbrew prefix or the one `brew` is found in.
 func New() *Manager {
 	h, _ := os.UserHomeDir()
-	m := &Manager{prefix: "/home/linuxbrew/.linuxbrew", mirror: filepath.Join(h, ".cache", "deckhand", "taps")}
+	m := &Manager{
+		prefix: "/home/linuxbrew/.linuxbrew", mirror: filepath.Join(h, ".cache", "deckhand", "taps"),
+		state: filepath.Join(h, ".local", "state", "deckhand", "brew-pins.json"),
+	}
 	if p, err := exec.LookPath("brew"); err == nil {
 		m.prefix = filepath.Dir(filepath.Dir(p))
 	}
@@ -50,10 +55,11 @@ func (*Manager) Detect() bool { _, err := exec.LookPath("brew"); return err == n
 func (m *Manager) Prefixes() []string { return []string{m.prefix} }
 
 type formula struct {
-	Name       string `json:"name"`
-	Tap        string `json:"tap"`
-	Pinned     bool   `json:"pinned"`
-	SourcePath string `json:"ruby_source_path"`
+	Name       string   `json:"name"`
+	Tap        string   `json:"tap"`
+	Pinned     bool     `json:"pinned"`
+	Deps       []string `json:"dependencies"`
+	SourcePath string   `json:"ruby_source_path"`
 	Installed  []struct {
 		Version   string `json:"version"`
 		OnRequest bool   `json:"installed_on_request"`
@@ -96,6 +102,7 @@ func (m *Manager) Build(info, out []byte) ([]manager.Pkg, error) {
 	for _, f := range od.Formulae {
 		behind[f.Name] = f.Current
 	}
+	prior, stale := m.recorded()
 	var pkgs []manager.Pkg
 	for _, f := range doc.Formulae {
 		if len(f.Installed) == 0 {
@@ -110,8 +117,14 @@ func (m *Manager) Build(info, out []byte) ([]manager.Pkg, error) {
 		if f.Tap == core && isBehind {
 			p.Meta["current"] = cur
 		}
+		if len(f.Deps) > 0 {
+			p.Meta["deps"] = strings.Join(f.Deps, ",")
+		}
 		if f.Pinned {
 			p.Flags = append(p.Flags, "pinned")
+			if stale && !slices.Contains(prior, f.Name) {
+				p.Flags = append(p.Flags, "stale-pins")
+			}
 		}
 		if !in.OnRequest {
 			p.Note = "dependency"
@@ -180,6 +193,7 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.
 		rel.Flags = []string{"held"}
 	default:
 		rel.Outdated = true
+		rel.Major = crossesMajor(p.Version, latest)
 	}
 	return rel, nil
 }
@@ -232,4 +246,106 @@ func (m *Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, 
 	}
 	out, err := sh.Combined(ctx, "", append(Env, "HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1"), "brew", "upgrade", p.Name)
 	return log + out, err
+}
+
+// crossesMajor reports whether latest is in a later major than installed; an unorderable pair
+// never is, since brew's own verdict stands for it.
+func crossesMajor(installed, latest string) bool {
+	ceil, ok := manager.Semver{}.Ceiling(installed)
+	if !ok {
+		return false
+	}
+	c, ok := semverish.Compare(latest, ceil)
+	return ok && c > 0
+}
+
+// pinState is the pin set recorded before a run pinned anything.
+type pinState struct {
+	Prior []string `json:"prior"`
+}
+
+// recorded reads the state file: stale is true when a run recorded pins it never restored.
+func (m *Manager) recorded() (prior []string, stale bool) {
+	b, err := os.ReadFile(m.state)
+	if err != nil {
+		return nil, false
+	}
+	var st pinState
+	if json.Unmarshal(b, &st) != nil {
+		return nil, true
+	}
+	return st.Prior, true
+}
+
+func (m *Manager) pinned(ctx context.Context) ([]string, error) {
+	out, err := sh.Run(ctx, "", Env, "brew", "list", "--pinned")
+	if err != nil {
+		return nil, fmt.Errorf("brew list --pinned: %w", err)
+	}
+	return strings.Fields(out), nil
+}
+
+// Pin records the pin set, then pins names. A state file left by a died run is kept: its record
+// is the true prior set, so Pin restores it first.
+func (m *Manager) Pin(ctx context.Context, names []string) error {
+	if err := m.Restore(ctx); err != nil {
+		return err
+	}
+	cur, err := m.pinned(ctx)
+	if err != nil {
+		return err
+	}
+	b, err := json.Marshal(pinState{Prior: cur})
+	if err != nil {
+		return fmt.Errorf("encode pins: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(m.state), 0o750); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(m.state), err)
+	}
+	if err := os.WriteFile(m.state, b, 0o600); err != nil {
+		return fmt.Errorf("record pins: %w", err)
+	}
+	if todo := without(names, cur); len(todo) > 0 {
+		if _, err := sh.Run(ctx, "", Env, "brew", append([]string{"pin"}, todo...)...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Restore makes the pin set equal the recorded one, then drops the record; with no record it does nothing.
+func (m *Manager) Restore(ctx context.Context) error {
+	prior, stale := m.recorded()
+	if !stale {
+		return nil
+	}
+	cur, err := m.pinned(ctx)
+	if err != nil {
+		return err
+	}
+	if drop := without(cur, prior); len(drop) > 0 {
+		if _, err := sh.Run(ctx, "", Env, "brew", append([]string{"unpin"}, drop...)...); err != nil {
+			return err
+		}
+	}
+	if add := without(prior, cur); len(add) > 0 {
+		if _, err := sh.Run(ctx, "", Env, "brew", append([]string{"pin"}, add...)...); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(m.state); err != nil {
+		return fmt.Errorf("drop pin record: %w", err)
+	}
+	return nil
+}
+
+// without returns the names of a missing from b.
+func without(a, b []string) []string {
+	var out []string
+	for _, n := range a {
+		if !slices.Contains(b, n) && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }

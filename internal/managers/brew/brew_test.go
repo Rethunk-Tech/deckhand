@@ -1,8 +1,13 @@
 package brew_test
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/brew"
 )
 
@@ -19,5 +24,80 @@ func TestBuildKeepsOnRequestAndOutdatedDependencies(t *testing.T) {
 	}
 	if v := brew.TapVersion("class X\n  version \"3.8.0-beta.11\"\n  url \"x/v9/\"\n"); v != "3.8.0-beta.11" {
 		t.Errorf("TapVersion = %q", v)
+	}
+}
+
+// fakeBrew puts a `brew` on PATH that only keeps a pin list in a scratch file, so the pin flow
+// runs without touching the host's formulae.
+func fakeBrew(t *testing.T, pinned string) string {
+	t.Helper()
+	dir := t.TempDir()
+	pins := filepath.Join(dir, "pins")
+	if err := os.WriteFile(pins, []byte(pinned), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+case "$1" in
+list) cat "$PINS" ;;
+pin) shift; for n in "$@"; do echo "$n" >> "$PINS"; done ;;
+unpin) shift; for n in "$@"; do grep -vx "$n" "$PINS" > "$PINS.new"; mv "$PINS.new" "$PINS"; done ;;
+*) exit 9 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "brew"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PINS", pins)
+	t.Setenv("HOME", dir)
+	return pins
+}
+
+func readPins(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Fields(string(b))
+	slices.Sort(lines)
+	return strings.Join(lines, ",")
+}
+
+func TestPinAndRestoreKeepThePriorSetExactly(t *testing.T) {
+	pins := fakeBrew(t, "mine\n")
+	m := brew.New()
+	if err := m.Pin(t.Context(), []string{"held", "mine"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readPins(t, pins); got != "held,mine" {
+		t.Fatalf("pinned during the run = %s", got)
+	}
+	// A died run: a fresh manager sees the record, the report flags it, and Restore undoes it.
+	pkgs, err := brew.New().Build([]byte(`{"formulae":[{"name":"held","tap":"homebrew/core","pinned":true,"installed":[{"version":"1","installed_on_request":true}]}]}`), []byte(`{"formulae":[]}`))
+	if err != nil || !slices.Contains(pkgs[0].Flags, "stale-pins") {
+		t.Fatalf("stale pin flag: %+v %v", pkgs, err)
+	}
+	if err := brew.New().Restore(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := readPins(t, pins); got != "mine" {
+		t.Errorf("restored pins = %s", got)
+	}
+	if err := brew.New().Restore(t.Context()); err != nil {
+		t.Errorf("restore with no record is a no-op: %v", err)
+	}
+}
+
+func TestLatestFlagsAMajorCrossing(t *testing.T) {
+	t.Parallel()
+	p := manager.Pkg{Name: "x", Version: "1.4.0", Meta: map[string]string{"tap": "homebrew/core", "current": "2.0.0"}}
+	rel, err := brew.New().Latest(t.Context(), p, "")
+	if err != nil || !rel.Outdated || !rel.Major {
+		t.Errorf("1.4.0 -> 2.0.0 is major: %+v %v", rel, err)
+	}
+	p.Meta["current"] = "1.5.0"
+	if rel, _ := brew.New().Latest(t.Context(), p, ""); rel.Major {
+		t.Error("1.4.0 -> 1.5.0 is not major")
 	}
 }

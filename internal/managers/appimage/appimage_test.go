@@ -19,3 +19,10 @@ func TestParseStripsCommitAndKeepsSpacedNames(t *testing.T) {
 		t.Errorf("mortar = %+v", m)
 	}
 }
+
+func TestRunningDetectsGearLeverRefusal(t *testing.T) {
+	t.Parallel()
+	if !appimage.Running("Prism Launcher is running, skipping update") || appimage.Running("Updated to 11.1.2") {
+		t.Error("Running must match a skipped-because-running line only")
+	}
+}

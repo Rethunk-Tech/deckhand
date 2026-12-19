@@ -4,6 +4,7 @@ package manager
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -35,8 +36,10 @@ type Release struct {
 	// Decided is set by a manager that judges outdatedness itself (no orderable pair); Outdated
 	// is then its verdict and Target/Overall are only display values.
 	Decided, Outdated bool
-	Flags             []string
-	Note              string
+	// Major marks a Decided outdated verdict that crosses the installed major: it needs --major.
+	Major bool
+	Flags []string
+	Note  string
 }
 
 // Manager is one source of installed tools.
@@ -192,4 +195,21 @@ func WithinMax(p Pkg, latest string) bool {
 	}
 	c, ok := semverish.Compare(latest, ceil)
 	return !ok || c <= 0
+}
+
+// ErrSkipped marks an Update that deliberately did nothing (a running AppImage): not a failure.
+var ErrSkipped = errors.New("skipped: running")
+
+// Pinner is implemented by a manager that can hold formulae back for the duration of an apply
+// (brew pin). Pin records the prior pin set, then pins names; Restore puts the prior set back
+// exactly and is safe to call with nothing recorded.
+type Pinner interface {
+	Pin(ctx context.Context, names []string) error
+	Restore(ctx context.Context) error
+}
+
+// Janitor is implemented by a manager that leaves scratch behind when a run dies; Cleanup removes
+// it and runs under the apply lock.
+type Janitor interface {
+	Cleanup(ctx context.Context) error
 }

@@ -110,5 +110,14 @@ func (*Manager) Latest(_ context.Context, p manager.Pkg, _ string) (manager.Rele
 
 // Update runs `gearlever --update PATH --yes`; a running app is skipped by GearLever.
 func (*Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, error) {
-	return sh.Combined(ctx, "", nil, "flatpak", "run", app, "--update", p.Meta["path"], "--yes")
+	out, err := sh.Combined(ctx, "", nil, "flatpak", "run", app, "--update", p.Meta["path"], "--yes")
+	if err == nil && Running(out) {
+		return out, manager.ErrSkipped
+	}
+	return out, err
 }
+
+var runningRE = regexp.MustCompile(`(?i)\brunning\b`)
+
+// Running reports GearLever's refusal to replace an AppImage that is in use.
+func Running(out string) bool { return runningRE.MatchString(out) }

@@ -184,6 +184,8 @@ func (m *Manager) uvTools() []manager.Pkg {
 		if !ok {
 			continue
 		}
+		// uv writes file://DIR?rev=BRANCH after a branch-pinned install.
+		dir, _, _ = strings.Cut(dir, "?")
 		urls, _ := filepath.Glob(filepath.Join(filepath.Dir(rec), "lib", "python*", "site-packages", "*.dist-info", "direct_url.json"))
 		commit := ""
 		for _, u := range urls {

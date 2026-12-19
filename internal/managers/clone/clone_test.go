@@ -219,3 +219,28 @@ func TestCleanupRemovesADiedRunsScratchAndWorktree(t *testing.T) {
 		t.Errorf("worktree still registered:\n%s", wts)
 	}
 }
+
+func TestUVReceiptMapsToCloneWithAndWithoutRev(t *testing.T) {
+	for _, suffix := range []string{"", "?rev=main"} {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		cdir := filepath.Join(home, "src", "tool")
+		tool := filepath.Join(home, ".local", "share", "uv", "tools", "tool")
+		dist := filepath.Join(tool, "lib", "python3.13", "site-packages", "tool-1.dist-info")
+		if err := os.MkdirAll(dist, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		rec := "[tool]\nrequirements = [{ name = \"tool\", git = \"file://" + cdir + suffix + "\" }]\n"
+		if err := os.WriteFile(filepath.Join(tool, "uv-receipt.toml"), []byte(rec), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		du := `{"vcs_info":{"commit_id":"abcdef1234567"}}`
+		if err := os.WriteFile(filepath.Join(dist, "direct_url.json"), []byte(du), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		pkgs := clone.New().UVTools()
+		if len(pkgs) != 1 || pkgs[0].Meta["dir"] != cdir {
+			t.Errorf("suffix %q: got %+v, want dir %s", suffix, pkgs, cdir)
+		}
+	}
+}

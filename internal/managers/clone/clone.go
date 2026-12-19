@@ -7,6 +7,7 @@ import (
 	"debug/buildinfo"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -120,9 +121,7 @@ func groupByClone(pkgs []manager.Pkg) []manager.Pkg {
 			g.Meta["main:"+g.Bins[0]] = g.Meta["main"]
 		}
 		g.Bins = append(g.Bins, p.Bins...)
-		for b, f := range p.Paths {
-			g.Paths[b] = f
-		}
+		maps.Copy(g.Paths, p.Paths)
 		g.Meta["main:"+p.Bins[0]] = p.Meta["main"]
 		out[i] = g
 	}

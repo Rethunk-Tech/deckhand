@@ -312,8 +312,8 @@ func TestUVInstallArgsKeepTheReceiptsPythonAndExtras(t *testing.T) {
 func TestGroupByCloneNamesOneRowPerClone(t *testing.T) {
 	t.Parallel()
 	mk := func(bin, rev string) manager.Pkg {
-		return manager.Pkg{Name: bin, Bins: []string{bin}, Paths: map[string]string{bin: "/b/" + bin},
-			Meta: map[string]string{"dir": "/src/mortar-discord", "rev": rev, "main": "./cmd/" + bin}}
+		meta := map[string]string{"dir": "/src/mortar-discord", "rev": rev, "main": "./cmd/" + bin}
+		return manager.Pkg{Name: bin, Bins: []string{bin}, Paths: map[string]string{bin: "/b/" + bin}, Meta: meta}
 	}
 	got := clone.GroupByClone([]manager.Pkg{mk("a", "r1"), mk("a-bot", "r1"), mk("other", "r2")})
 	if len(got) != 2 || got[0].Name != "mortar-discord" || len(got[0].Bins) != 2 || got[0].Meta["main:a-bot"] != "./cmd/a-bot" {

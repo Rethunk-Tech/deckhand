@@ -1,7 +1,10 @@
 package cargo_test
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
@@ -35,10 +38,17 @@ func TestInstalledAndLatestAgainstRealCargo(t *testing.T) {
 	}
 }
 
-func TestUpdateArgsDefaultsToBinstall(t *testing.T) {
-	t.Parallel()
-	args := cargo.New().UpdateArgs(manager.Pkg{Name: "no-such-crate-in-receipt"}, "1.2.3")
-	if args[1] != "binstall" || args[len(args)-1] != "no-such-crate-in-receipt@1.2.3" {
-		t.Errorf("args = %v", args)
+func TestUpdateArgsBinstallOrCargoInstall(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	pkg := manager.Pkg{Name: "no-such-crate-in-receipt"}
+	if args := cargo.New().UpdateArgs(pkg, "1.2.3"); strings.Join(args, " ") != "cargo install no-such-crate-in-receipt@1.2.3" {
+		t.Errorf("without binstall = %v", args)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cargo-binstall"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if args := cargo.New().UpdateArgs(pkg, "1.2.3"); args[1] != "binstall" || args[len(args)-1] != "no-such-crate-in-receipt@1.2.3" {
+		t.Errorf("with binstall = %v", args)
 	}
 }

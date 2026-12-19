@@ -25,6 +25,7 @@ Notable changes to `deckhand`. The format follows
 - `.deckhand.toml` at a clone's root, read from the built branch, overrides the version command, recipe, generate step and prefix variable.
 
 ### Fixed
+- cargo: updates fall back to `cargo install NAME@VERSION` when cargo-binstall is not on PATH.
 - npm: globals installed into brew's prefix are reported again; only what brew's node formula ships (npm, node-gyp, corepack) stays with brew.
 - go: `apply` reinstalls with the `-tags` recorded in each binary's build info.
 - go: a module row reports the lowest version among its binaries, so an older sibling is no longer hidden.
@@ -47,6 +48,7 @@ Notable changes to `deckhand`. The format follows
 [Unreleased]: https://github.com/Rethunk-Tech/deckhand/commits/main
 
 ### Fixed
+- cargo: updates fall back to `cargo install NAME@VERSION` when cargo-binstall is not on PATH.
 - npm: globals installed into brew's prefix are reported again; only what brew's node formula ships (npm, node-gyp, corepack) stays with brew.
 - go: `apply` reinstalls with the `-tags` recorded in each binary's build info.
 - go: a module row reports the lowest version among its binaries, so an older sibling is no longer hidden.

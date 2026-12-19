@@ -124,7 +124,8 @@ type receipt struct {
 }
 
 // UpdateArgs returns the command for target: binstall, or `cargo install` with the receipt's
-// non-default feature flags, which binstall cannot carry.
+// non-default feature flags, which binstall cannot carry; `cargo install` also stands in when
+// cargo-binstall is not on PATH.
 func (m *Manager) UpdateArgs(p manager.Pkg, target string) []string {
 	spec := p.Name
 	if target != "" {
@@ -151,6 +152,9 @@ func (m *Manager) UpdateArgs(p manager.Pkg, target string) []string {
 		if len(flags) > 0 {
 			return append([]string{"cargo", "install", spec}, flags...)
 		}
+	}
+	if _, err := exec.LookPath("cargo-binstall"); err != nil {
+		return []string{"cargo", "install", spec}
 	}
 	return []string{"cargo", "binstall", "-y", spec}
 }

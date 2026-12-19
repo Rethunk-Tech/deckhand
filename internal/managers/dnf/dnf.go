@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -36,6 +38,7 @@ var (
 // Installed runs `dnf check-update --assumeno` (stdin closed; exit 100 means updates): the plain
 // form, since --json prints {} and exit 0 even when a repo fails GPG verification.
 func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
+	SeedKeys("/var/cache/libdnf5", userCache())
 	out, err := sh.Combined(ctx, "", nil, "dnf", "check-update", "--assumeno")
 	var ee *exec.ExitError
 	if err != nil && (!errors.As(err, &ee) || ee.ExitCode() != 100) {
@@ -49,6 +52,33 @@ func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 		fillInstalled(ctx, pkgs)
 	}
 	return pkgs, nil
+}
+
+func userCache() string {
+	if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
+		return filepath.Join(x, "libdnf5")
+	}
+	h, _ := os.UserHomeDir()
+	return filepath.Join(h, ".cache", "libdnf5")
+}
+
+// SeedKeys copies the repo_gpgcheck keys root imported (<rootCache>/<repo>/pubring/*.pub) into the
+// same repo dir of the user's cache when missing: dnf5 as non-root never sees root's keyring and
+// fails "Signing key not found". They are public keys root already trusts; nothing is overwritten
+// and root's cache is only read. Best effort: a failure leaves dnf to report it.
+func SeedKeys(rootCache, userCache string) {
+	keys, _ := filepath.Glob(filepath.Join(rootCache, "*", "pubring", "*.pub"))
+	for _, k := range keys {
+		dst := filepath.Join(userCache, filepath.Base(filepath.Dir(filepath.Dir(k))), "pubring", filepath.Base(k))
+		if _, err := os.Stat(dst); err == nil {
+			continue
+		}
+		data, err := os.ReadFile(k)                                     //nolint:gosec // path from a glob of root's cache
+		if err != nil || os.MkdirAll(filepath.Dir(dst), 0o755) != nil { //nolint:gosec // public keys, world-readable like root's
+			continue
+		}
+		_ = os.WriteFile(dst, data, 0o644) //nolint:gosec // public key
+	}
 }
 
 // Parse reads outdated package lines and attributes each verification error to the repo named on

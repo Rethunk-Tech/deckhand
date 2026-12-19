@@ -1,6 +1,8 @@
 package dnf_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/managers/dnf"
@@ -22,5 +24,27 @@ func TestParseAttributesVerificationErrorToItsRepo(t *testing.T) {
 	two := dnf.Parse(" A   100% | 1 KiB/s |\n>>> x verification error: k\n B   100% | 1 KiB/s |\n")
 	if two[0].Meta["degraded"] == "" || two[0].Meta["all_failed"] != "" {
 		t.Errorf("one of two repos failed: %+v", two[0].Meta)
+	}
+}
+
+func TestSeedKeysCopiesMissingNeverOverwrites(t *testing.T) {
+	t.Parallel()
+	root, user := t.TempDir(), t.TempDir()
+	for _, n := range []string{"A.pub", "B.pub"} {
+		rd := filepath.Join(root, "ts-1", "pubring")
+		_ = os.MkdirAll(rd, 0o755)
+		_ = os.WriteFile(filepath.Join(rd, n), []byte("root"), 0o600)
+	}
+	ud := filepath.Join(user, "ts-1", "pubring")
+	_ = os.MkdirAll(ud, 0o755)
+	_ = os.WriteFile(filepath.Join(ud, "A.pub"), []byte("mine"), 0o644)
+	dnf.SeedKeys(root, user)
+	a, _ := os.ReadFile(filepath.Join(ud, "A.pub"))
+	b, _ := os.ReadFile(filepath.Join(ud, "B.pub"))
+	if string(a) != "mine" || string(b) != "root" {
+		t.Fatalf("A=%q B=%q", a, b)
+	}
+	if fi, _ := os.Stat(filepath.Join(ud, "B.pub")); fi.Mode().Perm() != 0o644 {
+		t.Errorf("mode %v", fi.Mode())
 	}
 }

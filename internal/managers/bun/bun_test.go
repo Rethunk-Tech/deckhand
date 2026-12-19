@@ -2,6 +2,8 @@ package bun_test
 
 import (
 	"encoding/json"
+	"errors"
+	"net"
 	"os/exec"
 	"testing"
 
@@ -35,6 +37,9 @@ func TestInstalledAndLatestAgainstRealBun(t *testing.T) {
 		return
 	}
 	rel, err := m.Latest(t.Context(), pkgs[0], "")
+	if opErr := (*net.OpError)(nil); errors.As(err, &opErr) && opErr.Op == "dial" {
+		t.Skip("registry unreachable: offline or network-isolated run")
+	}
 	if err != nil || rel.Overall == "" {
 		t.Errorf("Latest(%s) = %+v, %v", pkgs[0].Name, rel, err)
 	}

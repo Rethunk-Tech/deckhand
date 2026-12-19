@@ -69,11 +69,12 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	if err != nil {
 		return nil, fmt.Errorf("rustup toolchain list: %w", err)
 	}
-	// Exit 100 means updates are available, not a failure.
+	// Exit 100 means updates are available, not a failure. Any other failure (offline) leaves the
+	// toolchains listed with latest unknown rather than dropping every rustup row.
 	chk, err := sh.Run(ctx, "", nil, "rustup", "check")
 	var ee *exec.ExitError
 	if err != nil && (!errors.As(err, &ee) || ee.ExitCode() != 100) {
-		return nil, fmt.Errorf("rustup check: %w", err)
+		chk = ""
 	}
 	return m.Build(list, ParseCheck(chk)), nil
 }

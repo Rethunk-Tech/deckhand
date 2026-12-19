@@ -16,6 +16,13 @@ Notable changes to `deckhand`. The format follows
 - uv packages an enabled user systemd unit upgrades report `self`, naming the unit.
 - `.deckhand.toml` at a clone's root, read from the built branch, overrides the version command, recipe, generate step and prefix variable.
 
+### Fixed
+
+- brew `_N` revisions are ordered in holds, major detection and tap compares; a dependency upgraded by apply no longer reports FAIL.
+- `deckhand hold TOOL VERSION` on an unqualified skip-only tool exits 2; SIGTERM stops apply like SIGINT; a failed brew pin skips that manager's updates.
+- apply blocks and pins from unfiltered rows and leaves the later-on-PATH side of a duplicate alone.
+- Report: unowned binaries show `unresearched`, `+build` pairs and failed lookups are info, duplicates name the first on PATH, a failing dnf repo marks the report degraded, and a qualified unknown tool on a failed manager exits 3.
+
 [Unreleased]: https://github.com/Rethunk-Tech/deckhand/commits/main
 
 ### Fixed

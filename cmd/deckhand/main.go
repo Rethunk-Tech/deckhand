@@ -65,7 +65,7 @@ func dispatch(ctx context.Context, args []string, stdout io.Writer) (int, error)
 		return exitOK, nil
 	}
 	if len(args) > 0 && args[0] == "hold" {
-		return failure(runHold(args[1:]))
+		return failure(runHold(ctx, args[1:]))
 	}
 	if len(args) > 0 && args[0] == "apply" {
 		return runApply(ctx, args[1:], stdout)
@@ -147,7 +147,7 @@ func runReport(ctx context.Context, args []string, stdout io.Writer) (int, error
 }
 
 // runHold implements `hold [MANAGER:]TOOL VERSION|--skip [--until DATE] [--reason TEXT]` and `hold --rm`.
-func runHold(args []string) error {
+func runHold(ctx context.Context, args []string) error {
 	var rm, skip bool
 	var until, reason string
 	var pos []string
@@ -206,12 +206,8 @@ func runHold(args []string) error {
 	case !skip && slices.Contains(registry.SkipOnlyHolds, mgr):
 		return usageError{mgr + " takes --skip holds only"}
 	case !skip:
-		if !qualified {
-			if owner, err := skipOnlyOwner(context.Background(), tool); err != nil {
-				return err
-			} else if owner != "" {
-				return usageError{owner + " takes --skip holds only"}
-			}
+		if err := refuseUnqualifiedSkipOnly(ctx, qualified, tool); err != nil {
+			return err
 		}
 		h.Max = pos[1]
 	}
@@ -222,6 +218,20 @@ func runHold(args []string) error {
 	}
 	f.Set(h)
 	return hold.Save(path, f)
+}
+
+func refuseUnqualifiedSkipOnly(ctx context.Context, qualified bool, tool string) error {
+	if qualified {
+		return nil
+	}
+	owner, err := skipOnlyOwner(ctx, tool)
+	if err != nil {
+		return err
+	}
+	if owner != "" {
+		return usageError{owner + " takes --skip holds only"}
+	}
+	return nil
 }
 
 // skipOnlyOwner names the skip-only manager whose row an unqualified TOOL matches, or "".

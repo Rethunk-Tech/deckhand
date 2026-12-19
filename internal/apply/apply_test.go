@@ -81,9 +81,11 @@ func (*pinMgr) Prefixes() []string { return nil }
 func (p *pinMgr) Installed(context.Context) ([]manager.Pkg, error) {
 	return nil, nil
 }
+
 func (*pinMgr) Latest(context.Context, manager.Pkg, string) (manager.Release, error) {
 	return manager.Release{}, nil
 }
+
 func (p *pinMgr) Update(_ context.Context, pk manager.Pkg, _ string) (string, error) {
 	p.updated = append(p.updated, pk.Name)
 	if p.failUpdate {

@@ -11,15 +11,15 @@ import (
 
 // splitRevision separates brew's packaging revision (`1.2.3_1`) from the upstream version.
 func splitRevision(v string) (base string, rev int) {
-	i := strings.LastIndex(v, "_")
-	if i < 0 {
+	base, suffix, ok := strings.CutLast(v, "_")
+	if !ok {
 		return v, 0
 	}
-	n, err := strconv.Atoi(v[i+1:])
+	n, err := strconv.Atoi(suffix)
 	if err != nil || n < 0 {
 		return v, 0
 	}
-	return v[:i], n
+	return base, n
 }
 
 // compare orders brew versions: upstream by semver, then by `_N` revision (absent is 0).

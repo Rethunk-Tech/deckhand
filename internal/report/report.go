@@ -169,11 +169,7 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 	}
 	rows = addLookups(ctx, rows, o)
 	rep.Held = heldTools(rows, o)
-	for _, r := range rows {
-		if r.pkg.Meta["degraded"] != "" {
-			rep.Degraded = true
-		}
-	}
+	rep.Degraded = rep.Degraded || anyDegraded(rows)
 	selected, err := filter(rows, o.Filters, rep.Managers)
 	if err != nil {
 		return rep, err
@@ -203,17 +199,26 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 		}
 	}
 	annotateBlocked(rows, o.Major)
-	rep.MajorOnly = map[string][]string{}
-	for _, r := range rows {
-		if r.Target == "" && r.MajorTarget != "" {
-			rep.MajorOnly[r.Manager] = append(rep.MajorOnly[r.Manager], r.Tool)
-		}
-	}
+	rep.MajorOnly = majorOnly(rows)
 	rep.Actionable, rep.Major, rep.Info, rep.Current = []Row{}, []Row{}, []Row{}, []Row{}
 	for _, r := range rows[:len(selected)] {
 		bucket(&rep, r)
 	}
 	return rep, nil
+}
+
+func anyDegraded(rows []Row) bool {
+	return slices.ContainsFunc(rows, func(r Row) bool { return r.pkg.Meta["degraded"] != "" })
+}
+
+func majorOnly(rows []Row) map[string][]string {
+	out := map[string][]string{}
+	for _, r := range rows {
+		if r.Target == "" && r.MajorTarget != "" {
+			out[r.Manager] = append(out[r.Manager], r.Tool)
+		}
+	}
+	return out
 }
 
 // withDeps returns selected followed by every row of all it depends on, transitively.

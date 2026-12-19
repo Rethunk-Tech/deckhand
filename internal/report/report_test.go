@@ -129,8 +129,10 @@ func TestBlockedByDependency(t *testing.T) {
 
 func TestInfoRowsForUnorderableAndFailedLookups(t *testing.T) {
 	t.Parallel()
-	m := table{id: "t", all: []string{"0.4.22+2"}, pkgs: []manager.Pkg{pkg("build", "0.4.22+1"), pkg("down", "1.0.0")},
-		fail: map[string]error{"down": errors.New("404")}}
+	m := table{
+		id: "t", all: []string{"0.4.22+2"}, pkgs: []manager.Pkg{pkg("build", "0.4.22+1"), pkg("down", "1.0.0")},
+		fail: map[string]error{"down": errors.New("404")},
+	}
 	rep := collect(t, m, hold.File{})
 	if len(rep.Info) != 2 || len(rep.Actionable) != 0 || len(rep.Current) != 0 {
 		t.Errorf("+build and a failed lookup are info: %+v", rep)

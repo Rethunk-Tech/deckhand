@@ -11,7 +11,7 @@ import (
 func TestInstalledReadsBunVersionAndPath(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bun")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 1.3.4\n"), 0o700); err != nil { //nolint:gosec // G306: a fake executable for PATH
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 1.3.4\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)

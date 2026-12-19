@@ -39,7 +39,7 @@ func TestPinRE(t *testing.T) {
 func TestInstalledStripsGoPrefix(t *testing.T) {
 	dir := t.TempDir()
 	script := "#!/bin/sh\necho go1.27.5\n"
-	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o700); err != nil { //nolint:gosec // G306: a fake executable for PATH
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)

@@ -1,0 +1,61 @@
+package tools_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Rethunk-Tech/deckhand/internal/tools"
+)
+
+func write(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDropInBeatsToolsTomlAndTwoDropInsClash(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "tools.toml"), "[tool.a]\nversion = [\"a\", \"--version\"]\n")
+	write(t, filepath.Join(dir, "tools.d", "bosun.toml"), `[tool.a]
+version = ["a2", "-V"]
+update = ["a2", "update"]
+self_update = { file = "~/.a.json", key = "auto" }
+`)
+	got, err := tools.Load(dir)
+	if err != nil || got["a"].Version[0] != "a2" || got["a"].SelfUpdate.Key != "auto" {
+		t.Fatalf("Load = %+v, %v", got, err)
+	}
+	write(t, filepath.Join(dir, "tools.d", "other.toml"), "[tool.a]\nversion = [\"x\"]\n")
+	if _, err := tools.Load(dir); err == nil {
+		t.Error("a tool in two drop-ins must fail: each tool has one home")
+	}
+}
+
+func TestEntryWithoutVersionFails(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "tools.toml"), "[tool.a]\nupdate = [\"a\"]\n")
+	if _, err := tools.Load(dir); err == nil {
+		t.Error("version is required")
+	}
+}
+
+func TestHostToolsTomlLoads(t *testing.T) {
+	t.Parallel()
+	dir, err := tools.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tools.toml")); err != nil {
+		t.Skip("no host tools.toml")
+	}
+	if _, err := tools.Load(dir); err != nil {
+		t.Error(err)
+	}
+}

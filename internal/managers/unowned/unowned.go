@@ -73,10 +73,8 @@ func (m *Manager) Scan(claimed map[string]bool, fence manager.Fence) []manager.P
 			if err != nil || !st.Mode().IsRegular() || st.Mode()&0o111 == 0 {
 				continue
 			}
-			if target, err := filepath.EvalSymlinks(path); err == nil && target != path {
-				if manager.Under(target, fence.Failed) || manager.Under(target, fence.All) || manager.Under(target, clones) || !owner.Mine(mustStat(filepath.Dir(target))) {
-					continue
-				}
+			if isScript(path) || m.resolvesAway(path, fence, clones) {
+				continue
 			}
 			pkgs = append(pkgs, manager.Pkg{
 				Name: e.Name(), Bins: []string{e.Name()}, Paths: map[string]string{e.Name(): path},
@@ -85,6 +83,44 @@ func (m *Manager) Scan(claimed map[string]bool, fence manager.Fence) []manager.P
 		}
 	}
 	return pkgs
+}
+
+// installDirs are home-relative install trees of tools that another row owns (Cursor's agent and
+// editor CLI, LM Studio's AppImage), so a binary resolving into one is that tool's, not unowned.
+var installDirs = []string{".local/share/cursor-agent", ".local/share/cursor", ".lmstudio"}
+
+// resolvesAway reports a file whose resolved target another row, a fleet clone or a foreign dir owns.
+func (m *Manager) resolvesAway(path string, fence manager.Fence, clones []string) bool {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	if m.ownedInstall(target) {
+		return true
+	}
+	return target != path && (manager.Under(target, fence.Failed) || manager.Under(target, fence.All) ||
+		manager.Under(target, clones) || !owner.Mine(mustStat(filepath.Dir(target))))
+}
+
+func (m *Manager) ownedInstall(target string) bool {
+	for _, d := range installDirs {
+		if manager.Under(target, []string{filepath.Join(m.home, d)}) {
+			return true
+		}
+	}
+	return false
+}
+
+// isScript reports a file starting with "#!": a wrapper, not a tool. It reads two bytes and runs nothing.
+func isScript(path string) bool {
+	f, err := os.Open(path) //nolint:gosec // PATH entry, opened read-only
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	var b [2]byte
+	n, _ := f.Read(b[:])
+	return n == 2 && b == [2]byte{'#', '!'}
 }
 
 // mustStat returns the info of path, or of the filesystem root when it cannot be read, which the

@@ -12,6 +12,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Rethunk-Tech/deckhand/internal/apply"
@@ -37,7 +38,7 @@ type usageError struct{ msg string }
 func (e usageError) Error() string { return e.msg }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
@@ -205,6 +206,13 @@ func runHold(args []string) error {
 	case !skip && slices.Contains(registry.SkipOnlyHolds, mgr):
 		return usageError{mgr + " takes --skip holds only"}
 	case !skip:
+		if !qualified {
+			if owner, err := skipOnlyOwner(context.Background(), tool); err != nil {
+				return err
+			} else if owner != "" {
+				return usageError{owner + " takes --skip holds only"}
+			}
+		}
 		h.Max = pos[1]
 	}
 	if until != "" {
@@ -214,6 +222,30 @@ func runHold(args []string) error {
 	}
 	f.Set(h)
 	return hold.Save(path, f)
+}
+
+// skipOnlyOwner names the skip-only manager whose row an unqualified TOOL matches, or "".
+func skipOnlyOwner(ctx context.Context, tool string) (string, error) {
+	detected, _ := registry.Split(registry.All())
+	rep, err := report.Collect(ctx, report.Options{Managers: detected, Now: time.Now(), Filters: []string{tool}})
+	if errors.Is(err, report.ErrNoTool) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return skipOnlyIn(rep), nil
+}
+
+func skipOnlyIn(rep report.Report) string {
+	for _, rows := range [][]report.Row{rep.Actionable, rep.Major, rep.Info, rep.Current} {
+		for _, r := range rows {
+			if slices.Contains(registry.SkipOnlyHolds, r.Manager) {
+				return r.Manager
+			}
+		}
+	}
+	return ""
 }
 
 // runApply implements `apply [--major] [[MANAGER:]TOOL...]`.

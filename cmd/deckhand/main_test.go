@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/Rethunk-Tech/deckhand/internal/report"
 )
 
 func TestHoldVerbAndExitCodes(t *testing.T) {
@@ -62,5 +64,16 @@ func TestVersionFlag(t *testing.T) {
 	var out strings.Builder
 	if c := run(t.Context(), []string{"--version"}, &out, io.Discard); c != 0 || !strings.HasPrefix(out.String(), "deckhand ") {
 		t.Errorf("--version: code %d, out %q", c, out.String())
+	}
+}
+
+func TestSkipOnlyInFindsAVersionHoldRefusal(t *testing.T) {
+	t.Parallel()
+	rep := report.Report{Current: []report.Row{{Manager: "uv"}}, Info: []report.Row{{Manager: "clone"}}}
+	if got := skipOnlyIn(rep); got != "clone" {
+		t.Errorf("skipOnlyIn = %q", got)
+	}
+	if got := skipOnlyIn(report.Report{Current: []report.Row{{Manager: "uv"}}}); got != "" {
+		t.Errorf("uv takes versions, got %q", got)
 	}
 }

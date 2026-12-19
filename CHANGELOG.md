@@ -11,7 +11,7 @@ Notable changes to `deckhand`. The format follows
 
 ### Added
 - android: reports `~/Android/Sdk` packages (ANDROID_HOME) against Google's repository manifest; platform-tools, emulator and cmdline-tools get upgrade targets via `sdkmanager`, and updating `cmdline-tools;latest` installs sdkmanager itself (sha1-verified, no sudo). Versioned packages note the newest available.
-- appimage: Mortar shows as `self` with its embedded version (read from the extracted binary, never launched) and latest from its GitHub releases; other self-updating AppImages go in `selfUpdaters`.
+- appimage: Mortar shows as `self` with its embedded version (read from the extracted binary, never launched) and latest from its GitHub releases; other self-updating AppImages go in `[appimage.NAME]` (`releases = "owner/repo"`) in tools.toml, not in code.
 - tools.toml `bins` names the binaries an entry owns when its version command is a `sh -c`; `self_update` reads TOML files and dotted keys.
 
 - npm and bun registry lookups resolve a scope's registry from the user and prefix npmrc and send its `_authToken` (or `gh auth token` for GitHub Packages) as a Bearer token.

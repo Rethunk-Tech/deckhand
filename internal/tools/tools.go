@@ -31,8 +31,15 @@ type Tool struct {
 	Bins []string `toml:"bins"`
 }
 
+// AppImage describes a GearLever AppImage that updates itself from a GitHub repo's releases.
+type AppImage struct {
+	// Releases is the owner/repo whose latest release is the newest version.
+	Releases string `toml:"releases"`
+}
+
 type file struct {
-	Tool map[string]Tool `toml:"tool"`
+	Tool     map[string]Tool     `toml:"tool"`
+	AppImage map[string]AppImage `toml:"appimage"`
 }
 
 // Dir is the config directory holding tools.toml and tools.d.
@@ -74,16 +81,9 @@ func Load(dir string) (map[string]Tool, error) {
 }
 
 func loadFile(path string, into map[string]Tool) error {
-	data, err := os.ReadFile(path) //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+	f, err := readFile(path)
 	if err != nil {
-		return fmt.Errorf("read %s: %w", path, err)
-	}
-	var f file
-	if err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&f); err != nil {
-		return fmt.Errorf("parse %s: %w", path, err)
+		return err
 	}
 	for name, t := range f.Tool {
 		if len(t.Version) == 0 {
@@ -95,6 +95,45 @@ func loadFile(path string, into map[string]Tool) error {
 		into[name] = t
 	}
 	return nil
+}
+
+// LoadAppImages reads the [appimage.NAME] tables of dir/tools.toml and tools.d/*.toml, keyed by
+// the name GearLever lists (minus its commit suffix); a later drop-in beats earlier files.
+func LoadAppImages(dir string) (map[string]AppImage, error) {
+	drops, err := filepath.Glob(filepath.Join(dir, "tools.d", "*.toml"))
+	if err != nil {
+		return nil, fmt.Errorf("glob tools.d: %w", err)
+	}
+	slices.Sort(drops)
+	out := map[string]AppImage{}
+	for _, p := range append([]string{filepath.Join(dir, "tools.toml")}, drops...) {
+		f, err := readFile(p)
+		if err != nil {
+			return nil, err
+		}
+		for name, a := range f.AppImage {
+			if a.Releases == "" {
+				return nil, fmt.Errorf("%s: appimage %q has no releases repo", p, name)
+			}
+			out[name] = a
+		}
+	}
+	return out, nil
+}
+
+func readFile(path string) (file, error) {
+	var f file
+	data, err := os.ReadFile(path) //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
+	if errors.Is(err, os.ErrNotExist) {
+		return f, nil
+	}
+	if err != nil {
+		return f, fmt.Errorf("read %s: %w", path, err)
+	}
+	if err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&f); err != nil {
+		return f, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return f, nil
 }
 
 // ExpandHome resolves a leading ~/ against home.

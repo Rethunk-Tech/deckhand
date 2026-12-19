@@ -15,6 +15,7 @@ import (
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
+	"github.com/Rethunk-Tech/deckhand/internal/tools"
 	"github.com/Rethunk-Tech/deckhand/internal/web"
 )
 
@@ -24,12 +25,14 @@ const app = "it.mijorus.gearlever"
 type Manager struct {
 	manager.Judge
 	roots []string
+	dir   string
 }
 
 // New returns the manager.
 func New() *Manager {
 	h, _ := os.UserHomeDir()
-	return &Manager{roots: []string{
+	dir, _ := tools.Dir()
+	return &Manager{dir: dir, roots: []string{
 		filepath.Join(h, ".local", "share", "flatpak", "app", app), filepath.Join("/var/lib/flatpak/app", app),
 	}}
 }
@@ -57,7 +60,7 @@ var (
 )
 
 // Installed parses `--list-installed` and marks the entries `--list-updates` names.
-func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
+func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	out, err := sh.Run(ctx, "", nil, "flatpak", "run", app, "--list-installed")
 	if err != nil {
 		return nil, fmt.Errorf("gearlever --list-installed: %w", err)
@@ -67,27 +70,27 @@ func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 		return nil, fmt.Errorf("gearlever --list-updates: %w", err)
 	}
 	pkgs := Parse(out, ups)
+	known, err := tools.LoadAppImages(m.dir)
+	if err != nil {
+		return nil, fmt.Errorf("appimage config: %w", err)
+	}
 	for i := range pkgs {
-		if err := SelfUpdating(ctx, &pkgs[i]); err != nil {
+		if err := SelfUpdating(ctx, &pkgs[i], known); err != nil {
 			pkgs[i].Note += ": " + err.Error()
 		}
 	}
 	return pkgs, nil
 }
 
-// selfUpdaters are AppImages that update themselves from a GitHub repo's releases, which GearLever
-// cannot track; the key is the name GearLever lists, minus its commit suffix.
-var selfUpdaters = map[string]string{"Mortar": "Rethunk-Tech/mortar"}
-
 // apiBase is the GitHub API root, a variable so a test can point it at a fixture server.
 var apiBase = "https://api.github.com"
 
-// SelfUpdating marks a known self-updating AppImage `self`, reads its version from the binary and
+// SelfUpdating marks an AppImage named in known (the [appimage.NAME] config) `self`, reads its version from the binary and
 // records its repo for Latest. Its version is the info.version of the build/config.yml a Wails app
 // embeds, found by extracting only the binary, never by launching the AppImage.
-func SelfUpdating(ctx context.Context, p *manager.Pkg) error {
+func SelfUpdating(ctx context.Context, p *manager.Pkg, known map[string]tools.AppImage) error {
 	name, _, _ := strings.Cut(p.Note, ":")
-	repo := selfUpdaters[name]
+	repo := known[name].Releases
 	if repo == "" {
 		return nil
 	}

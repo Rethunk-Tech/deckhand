@@ -59,3 +59,18 @@ func TestHostToolsTomlLoads(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestLoadAppImages(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "tools.toml"), "[appimage.Mortar]\nreleases = \"o/mortar\"\n")
+	write(t, filepath.Join(dir, "tools.d", "x.toml"), "[appimage.Mortar]\nreleases = \"o/other\"\n")
+	got, err := tools.LoadAppImages(dir)
+	if err != nil || got["Mortar"].Releases != "o/other" {
+		t.Fatalf("LoadAppImages = %+v, %v", got, err)
+	}
+	write(t, filepath.Join(dir, "tools.d", "x.toml"), "[appimage.Mortar]\n")
+	if _, err := tools.LoadAppImages(dir); err == nil {
+		t.Error("an entry without releases must fail")
+	}
+}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/appimage"
+	"github.com/Rethunk-Tech/deckhand/internal/tools"
 )
 
 func TestParseStripsCommitAndKeepsSpacedNames(t *testing.T) {
@@ -48,5 +49,19 @@ func TestEmbeddedVersionAndLatest(t *testing.T) {
 	rel, err := (&appimage.Manager{}).Latest(t.Context(), manager.Pkg{Version: "0.10.0", Meta: map[string]string{"repo": "o/r"}}, "")
 	if err != nil || !rel.Decided || rel.Outdated || rel.Overall != "0.9.1" {
 		t.Errorf("Latest = %+v, %v", rel, err)
+	}
+}
+
+func TestSelfUpdatingOnlyForConfiguredNames(t *testing.T) {
+	t.Parallel()
+	known := map[string]tools.AppImage{"Mortar": {Releases: "o/mortar"}}
+	other := manager.Pkg{Note: "Other: x", Flags: []string{"untracked"}, Meta: map[string]string{}}
+	if err := appimage.SelfUpdating(t.Context(), &other, known); err != nil || other.Flags[0] != "untracked" {
+		t.Fatalf("unconfigured row changed: %+v, %v", other, err)
+	}
+	mortar := manager.Pkg{Note: "Mortar: x", Flags: []string{"untracked"}, Meta: map[string]string{"path": "/nonexistent.appimage"}}
+	_ = appimage.SelfUpdating(t.Context(), &mortar, known)
+	if mortar.Flags[0] != "self" || mortar.Meta["repo"] != "o/mortar" {
+		t.Errorf("configured row not marked: %+v", mortar)
 	}
 }

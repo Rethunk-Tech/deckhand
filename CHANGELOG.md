@@ -6,6 +6,14 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A release workflow publishes a GitHub release from each tag's annotation.
+
+### Fixed
+
+- Live registry tests skip, instead of failing, when the network is unreachable.
+
 ## [0.1.0] - 2026-12-19
 
 ### Changed

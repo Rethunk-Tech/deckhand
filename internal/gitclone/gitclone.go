@@ -31,6 +31,40 @@ func ForModule(mod string) (string, bool) {
 	return dir, isRepo(dir)
 }
 
+// ForDeclaredModule finds a fleet clone holding rev whose go.mod, at the root or one directory
+// down, declares mod: a fork keeps its upstream module path (wailsapp/wails/v3 in Rethunk-AI/wails).
+func ForDeclaredModule(ctx context.Context, mod, rev string) (string, bool) {
+	clones, _ := filepath.Glob(filepath.Join(GithubRoot, "*", "*"))
+	for _, dir := range clones {
+		if !isRepo(dir) {
+			continue
+		}
+		mods, _ := filepath.Glob(filepath.Join(dir, "*", "go.mod"))
+		for _, f := range append(mods, filepath.Join(dir, "go.mod")) {
+			if declares(f, mod) {
+				if _, err := Git(ctx, dir, "cat-file", "-e", rev+"^{commit}"); err == nil {
+					return dir, true
+				}
+				break
+			}
+		}
+	}
+	return "", false
+}
+
+func declares(gomod, mod string) bool {
+	b, err := os.ReadFile(gomod) //nolint:gosec // G304: the path is a fleet clone's own go.mod
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(string(b)) {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			return strings.Trim(strings.TrimSpace(rest), `"`) == mod
+		}
+	}
+	return false
+}
+
 // ByName finds a clone whose directory is named name, under any org or ~/Projects.
 func ByName(name string) (string, bool) {
 	if name == "" || strings.ContainsAny(name, "/*?[") {

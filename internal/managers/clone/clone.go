@@ -119,6 +119,9 @@ func (*Manager) binary(ctx context.Context, file string) (manager.Pkg, bool) {
 			}
 		}
 		dir, ok := gitclone.ForModule(bi.Main.Path)
+		if !ok && rev != "" {
+			dir, ok = gitclone.ForDeclaredModule(ctx, bi.Main.Path, rev)
+		}
 		if !ok || rev == "" {
 			return manager.Pkg{}, false
 		}

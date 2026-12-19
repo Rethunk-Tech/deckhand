@@ -32,7 +32,7 @@ The package has no importable API: `deckhand` is a command, and `--json` is its 
 | Never downgrade | An install above the latest release is `ahead`, `info` |
 | `hold TOOL VERSION` | Stores a ceiling the tool still updates up to; `clone` takes `--skip` only (exit 2 otherwise) |
 | `tools.toml`, `tools.d/*.toml` | `[tool.NAME]` with `version`, optional `update`, `latest` (argv arrays) and `self_update = { file, key }`; a tool in two drop-ins is an error |
-| Never done | Installing, updating or removing anything: `apply` is not part of this build |
+| `apply [--major] [[MANAGER:]TOOL...]` | One at a time (`flock` on `~/.cache/deckhand/apply.lock`, exit 4 naming the holder's pid); each update is re-read afterwards and no move is a failure; exit 0 all done, 1 any failure or a named row not applied, 2 usage, 3 runtime error; never runs sudo, prints the line |
 
 ## Requirements
 

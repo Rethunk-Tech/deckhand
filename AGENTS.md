@@ -30,6 +30,7 @@ cannot resolve that check from PATH.
 | `internal/manager` | The `Manager` interface, version ceiling and pick helpers |
 | `internal/registry` | The manager list in claim order |
 | `internal/report` | Claims, filters, buckets, text and JSON output |
+| `internal/apply` | The apply lock, row selection, pin/restore and the per-row verify |
 | `internal/hold` | `holds.toml` read, write, expiry |
 | `internal/tools` | `tools.toml` and `tools.d` loading |
 | `internal/gitclone` | Fleet clone lookup and git queries |

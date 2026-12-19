@@ -1,0 +1,237 @@
+// Package apply updates the rows a report found actionable: it selects them, holds back what
+// brew would otherwise move, runs each manager's Update and re-reads the installed version.
+package apply
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
+	"github.com/Rethunk-Tech/deckhand/internal/report"
+)
+
+// Options are the apply verb's flags.
+type Options struct {
+	// Major also takes major targets.
+	Major bool
+	// Named is set when the user named tools: a named row that is not applied is a refusal.
+	Named bool
+}
+
+// Item is one update to run.
+type Item struct {
+	Row report.Row
+	// Target is the version to install; empty means the manager's own latest.
+	Target string
+}
+
+// Refusal is a named row that is not applied, with the reason printed for it.
+type Refusal struct {
+	Row    report.Row
+	Reason string
+}
+
+// Plan is what Select decided.
+type Plan struct {
+	Todo    []Item
+	Refused []Refusal
+	// NeedMajor lists unnamed rows only --major would update.
+	NeedMajor []report.Row
+}
+
+// nightlyOK are the flags a named nightly row may carry and still be applied.
+var nightlyOK = []string{"nightly", "hold-expired", "duplicate"}
+
+// Select picks the rows to update: actionable ones (their major target with --major), major-only
+// ones with --major, and a named nightly row. Other named rows are refused with their reason.
+func Select(rep report.Report, o Options) Plan {
+	var p Plan
+	for _, r := range rep.Actionable {
+		t := r.Target
+		if o.Major && r.MajorTarget != "" {
+			t = r.MajorTarget
+		}
+		p.Todo = append(p.Todo, Item{Row: r, Target: t})
+	}
+	for _, r := range rep.Major {
+		if r.Target != "" {
+			continue
+		}
+		switch {
+		case o.Major:
+			p.Todo = append(p.Todo, Item{Row: r, Target: r.MajorTarget})
+		case o.Named:
+			p.Refused = append(p.Refused, Refusal{r, "major " + r.MajorTarget + ": needs --major"})
+		default:
+			p.NeedMajor = append(p.NeedMajor, r)
+		}
+	}
+	if !o.Named {
+		return p
+	}
+	for _, r := range rep.Info {
+		if slices.Contains(r.Flags, "nightly") && !slices.ContainsFunc(r.Flags, func(f string) bool { return !slices.Contains(nightlyOK, f) }) {
+			p.Todo = append(p.Todo, Item{Row: r})
+			continue
+		}
+		p.Refused = append(p.Refused, Refusal{r, reason(r)})
+	}
+	return p
+}
+
+func reason(r report.Row) string {
+	s := "not applied"
+	if len(r.Flags) > 0 {
+		s += " [" + strings.Join(r.Flags, ",") + "]"
+	}
+	if r.Note != "" {
+		s += ": " + r.Note
+	}
+	return s
+}
+
+// Prepare clears what a died run left, under the lock: scratch builds and recorded brew pins.
+func Prepare(ctx context.Context, ms []manager.Manager) error {
+	var errs []error
+	for _, m := range ms {
+		if j, ok := m.(manager.Janitor); ok {
+			errs = append(errs, j.Cleanup(ctx))
+		}
+		if p, ok := m.(manager.Pinner); ok {
+			errs = append(errs, p.Restore(ctx))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// holdBack lists the formulae a pinner manager must not move: unexpired holds and major-only
+// rows (unless --major), minus the ones this run updates itself.
+func holdBack(rep report.Report, plan Plan, id string, o Options) []string {
+	var names []string
+	names = append(names, rep.Held[id]...)
+	for _, r := range slices.Concat(rep.Info, rep.Major) {
+		if r.Manager == id && (slices.Contains(r.Flags, "held") || (!o.Major && r.Target == "" && r.MajorTarget != "")) {
+			names = append(names, r.Tool)
+		}
+	}
+	names = slices.DeleteFunc(names, func(n string) bool {
+		return slices.ContainsFunc(plan.Todo, func(it Item) bool { return it.Row.Manager == id && it.Row.Tool == n })
+	})
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// Run applies the plan's items one by one, printing a line each, and returns how many failed.
+// A failure does not stop the run. Brew-style pins are put back whatever happens.
+func Run(ctx context.Context, w io.Writer, byID map[string]manager.Manager, rep report.Report, plan Plan, o Options) (failed int) {
+	pinned := map[string]bool{}
+	for _, it := range plan.Todo {
+		id := it.Row.Manager
+		pn, ok := byID[id].(manager.Pinner)
+		if !ok || pinned[id] {
+			continue
+		}
+		pinned[id] = true
+		if err := pn.Pin(ctx, holdBack(rep, plan, id, o)); err != nil {
+			fmt.Fprintf(w, "FAIL %s pins: %v\n", id, err)
+			failed++
+		}
+		defer func() {
+			if err := pn.Restore(context.WithoutCancel(ctx)); err != nil {
+				fmt.Fprintf(w, "FAIL %s pin restore: %v\n", id, err)
+				failed++
+			}
+		}()
+	}
+	for _, it := range plan.Todo {
+		if ctx.Err() != nil {
+			fmt.Fprintln(w, "interrupted")
+			return failed + 1
+		}
+		if !applyOne(ctx, w, byID[it.Row.Manager], it) {
+			failed++
+		}
+	}
+	return failed
+}
+
+func applyOne(ctx context.Context, w io.Writer, m manager.Manager, it Item) (ok bool) {
+	r := it.Row
+	defer func() {
+		if p := recover(); p != nil {
+			fmt.Fprintf(w, "FAIL %s: panic: %v\n", r.Key, p)
+			ok = false
+		}
+	}()
+	out, err := m.Update(ctx, r.Pkg(), it.Target)
+	printSudo(w, out)
+	switch {
+	case errors.Is(err, manager.ErrSkipped):
+		fmt.Fprintf(w, "skipped: running %s\n", r.Key)
+		return true
+	case err != nil:
+		fmt.Fprintf(w, "FAIL %s: %v\n%s", r.Key, err, indent(out))
+		return false
+	}
+	after, err := verify(ctx, m, it)
+	if err != nil {
+		fmt.Fprintf(w, "FAIL %s: %v\n%s", r.Key, err, indent(out))
+		return false
+	}
+	fmt.Fprintf(w, "ok   %s %s -> %s\n", r.Key, r.Installed, after)
+	return true
+}
+
+// printSudo prints a ready-to-run root line a manager's output carries; deckhand never runs it.
+func printSudo(w io.Writer, out string) {
+	for l := range strings.Lines(out) {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "run: sudo ") {
+			fmt.Fprintf(w, "  %s\n", l)
+		}
+	}
+}
+
+func indent(out string) string {
+	var b strings.Builder
+	for l := range strings.Lines(strings.TrimSpace(out)) {
+		b.WriteString("  " + l)
+		if !strings.HasSuffix(l, "\n") {
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}
+
+// verify re-reads the installed version after an update. A row with a known version and a target
+// must have moved, and never down.
+func verify(ctx context.Context, m manager.Manager, it Item) (string, error) {
+	pkgs, err := m.Installed(ctx)
+	if err != nil {
+		return "", fmt.Errorf("re-read installed: %w", err)
+	}
+	i := slices.IndexFunc(pkgs, func(p manager.Pkg) bool { return p.Name == it.Row.Tool })
+	if i < 0 {
+		return "", errors.New("not installed after the update")
+	}
+	return CheckMove(m, it.Row.Installed, pkgs[i].Version, it.Target)
+}
+
+// CheckMove fails an update whose version did not move (when it could and should have), or went down.
+func CheckMove(m manager.Manager, before, after, target string) (string, error) {
+	known := before != "" && before != report.Unknown
+	if known && target != "" && after == before {
+		return after, fmt.Errorf("no move: still %s", before)
+	}
+	var ord manager.Orderer = manager.Semver{}
+	if o, ok := m.(manager.Orderer); ok {
+		ord = o
+	}
+	if c, ok := ord.Compare(after, before); known && ok && c < 0 {
+		return after, fmt.Errorf("went down: %s -> %s", before, after)
+	}
+	return after, nil
+}

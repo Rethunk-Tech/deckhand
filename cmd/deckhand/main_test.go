@@ -29,6 +29,9 @@ func TestHoldVerbAndExitCodes(t *testing.T) {
 	if c := run("hold", "--rm", "uv:ruff"); c != 2 {
 		t.Errorf("removing a missing hold exits 2, got %d", c)
 	}
+	if c := run("apply", "--bogus"); c != 2 {
+		t.Errorf("apply with an unknown flag exits %d", c)
+	}
 	if c := run("--bogus"); c != 2 {
 		t.Errorf("unknown flag exits %d", c)
 	}

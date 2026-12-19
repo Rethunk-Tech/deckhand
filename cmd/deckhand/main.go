@@ -8,22 +8,27 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/Rethunk-Tech/deckhand/internal/apply"
 	"github.com/Rethunk-Tech/deckhand/internal/hold"
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/registry"
 	"github.com/Rethunk-Tech/deckhand/internal/report"
 	"github.com/Rethunk-Tech/deckhand/internal/tools"
 )
 
 // Exit codes: 0 nothing actionable, 1 apply would change something, 2 usage or no manager answered,
-// 3 runtime error.
+// 3 runtime error. apply: 1 an update failed or a named row was not applied, 4 another apply holds the lock.
 const (
-	exitOK    = 0
-	exitUsage = 2
-	exitError = 3
+	exitOK     = 0
+	exitFailed = 1
+	exitUsage  = 2
+	exitError  = 3
+	exitLocked = 4
 )
 
 type usageError struct{ msg string }
@@ -57,7 +62,7 @@ func dispatch(ctx context.Context, args []string, stdout io.Writer) (int, error)
 		return failure(runHold(args[1:]))
 	}
 	if len(args) > 0 && args[0] == "apply" {
-		return exitUsage, usageError{"apply is not built yet"}
+		return runApply(ctx, args[1:], stdout)
 	}
 	return runReport(ctx, args, stdout)
 }
@@ -69,6 +74,8 @@ func failure(err error) (int, error) {
 		return exitOK, nil
 	case errors.As(err, &ue):
 		return exitUsage, err
+	case errors.Is(err, apply.ErrLocked):
+		return exitLocked, err
 	}
 	return exitError, err
 }
@@ -202,4 +209,65 @@ func runHold(args []string) error {
 	}
 	f.Set(h)
 	return hold.Save(path, f)
+}
+
+// runApply implements `apply [--major] [[MANAGER:]TOOL...]`.
+func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error) {
+	var o apply.Options
+	var filters []string
+	for _, a := range args {
+		switch {
+		case a == "--major":
+			o.Major = true
+		case strings.HasPrefix(a, "-"):
+			return exitUsage, usageError{"unknown flag " + a}
+		default:
+			filters = append(filters, a)
+		}
+	}
+	o.Named = len(filters) > 0
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return exitError, fmt.Errorf("home dir: %w", err)
+	}
+	release, err := apply.Lock(filepath.Join(home, ".cache", "deckhand", "apply.lock"))
+	if err != nil {
+		return failure(err)
+	}
+	defer release()
+	hp, err := hold.Path()
+	if err != nil {
+		return exitError, err
+	}
+	holds, err := hold.Load(hp)
+	if err != nil {
+		return exitError, err
+	}
+	detected, _ := registry.Split(registry.All())
+	if err := apply.Prepare(ctx, detected); err != nil {
+		return exitError, err
+	}
+	rep, err := report.Collect(ctx, report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters, Major: o.Major})
+	switch {
+	case errors.Is(err, report.ErrNoTool), errors.Is(err, report.ErrNoManager):
+		return exitUsage, err
+	case err != nil:
+		return exitError, err
+	}
+	byID := map[string]manager.Manager{}
+	for _, m := range detected {
+		byID[m.ID()] = m
+	}
+	plan := apply.Select(rep, o)
+	for _, r := range plan.NeedMajor {
+		fmt.Fprintf(stdout, "needs --major: %s %s -> %s\n", r.Key, r.Installed, r.MajorTarget)
+	}
+	for _, rf := range plan.Refused {
+		fmt.Fprintf(stdout, "%s: %s\n", rf.Row.Key, rf.Reason)
+	}
+	failed := apply.Run(ctx, stdout, byID, rep, plan, o)
+	if failed > 0 || len(plan.Refused) > 0 {
+		return exitFailed, nil
+	}
+	return exitOK, nil
 }

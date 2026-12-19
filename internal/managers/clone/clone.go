@@ -132,7 +132,13 @@ func (*Manager) binary(ctx context.Context, file string) (manager.Pkg, bool) {
 	}
 	vctx, cancel := context.WithTimeout(ctx, versionTimeout)
 	defer cancel()
-	out, err := sh.Run(vctx, "", nil, file, "--version")
+	versionArgs := []string{"--version"}
+	if br, ok := gitclone.DefaultBranch(ctx, dir); ok {
+		if cfg, err := loadConfig(ctx, dir, br); err == nil {
+			versionArgs = cfg.versionArgs()
+		}
+	}
+	out, err := sh.Run(vctx, "", nil, file, versionArgs...)
 	if err != nil {
 		return manager.Pkg{}, false
 	}
@@ -155,9 +161,12 @@ func short(rev string) string {
 type uvReceipt struct {
 	Tool struct {
 		Requirements []struct {
-			Name string `toml:"name"`
-			Git  string `toml:"git"`
+			Name      string   `toml:"name"`
+			Git       string   `toml:"git"`
+			Specifier string   `toml:"specifier"`
+			Extras    []string `toml:"extras"`
 		} `toml:"requirements"`
+		Python      string `toml:"python"`
 		Entrypoints []struct {
 			Name        string `toml:"name"`
 			InstallPath string `toml:"install-path"`
@@ -205,6 +214,12 @@ func (m *Manager) uvTools() []manager.Pkg {
 			Name: req.Name, Version: short(commit), Paths: map[string]string{},
 			Meta: map[string]string{"rev": commit, "dir": dir, "uv": "1"},
 		}
+		p.Meta["python"], p.Meta["extras"] = r.Tool.Python, strings.Join(req.Extras, ",")
+		var with []string
+		for _, w := range r.Tool.Requirements[1:] {
+			with = append(with, w.Name+w.Specifier)
+		}
+		p.Meta["with"] = strings.Join(with, "\n")
 		for _, e := range r.Tool.Entrypoints {
 			p.Bins = append(p.Bins, e.Name)
 			p.Paths[e.Name] = e.InstallPath
@@ -237,7 +252,7 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.
 			rel.Flags = append(rel.Flags, "ahead")
 		}
 	case ancestor(ctx, dir, rev, head):
-		rel.Outdated = buildInputsChanged(ctx, dir, rev, head)
+		rel.Outdated = dirty || buildInputsChanged(ctx, dir, rev, head)
 	case deliberateBranch(ctx, dir, rev, branch):
 		rel.Flags = append(rel.Flags, "branch-build")
 	case ancestor(ctx, dir, head, rev):

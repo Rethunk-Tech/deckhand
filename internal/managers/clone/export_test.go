@@ -4,3 +4,6 @@ import "github.com/Rethunk-Tech/deckhand/internal/manager"
 
 // UVTools exposes uvTools to the external test package.
 func (m *Manager) UVTools() []manager.Pkg { return m.uvTools() }
+
+// UVInstallArgs exposes uvInstallArgs to the external test package.
+func UVInstallArgs(p manager.Pkg, dir, branch string) []string { return uvInstallArgs(p, dir, branch) }

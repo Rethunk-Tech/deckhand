@@ -129,7 +129,7 @@ func (m *Manager) upgradeUnits() map[string]string {
 	for _, svc := range svcs {
 		base := strings.TrimSuffix(filepath.Base(svc), ".service")
 		timer := base + ".timer"
-		unit := ""
+		var unit string
 		switch {
 		case enabled(timer):
 			unit = timer

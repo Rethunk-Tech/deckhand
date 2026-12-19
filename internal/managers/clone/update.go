@@ -1,6 +1,7 @@
 package clone
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"debug/buildinfo"
@@ -12,6 +13,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/pelletier/go-toml/v2"
 
 	"github.com/Rethunk-Tech/deckhand/internal/gitclone"
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
@@ -26,9 +29,11 @@ var (
 
 // Recipe picks the repo's own install command from its files: make install, just install, else a
 // bare go install of the binary's main package.
-func Recipe(dir, mainPkg, mod string) ([]string, error) {
+// home is the canonical clone path: a make command-line variable beats the environment, so the
+// recipe must get it here or bake the scratch worktree into the binary.
+func Recipe(dir, home, mainPkg, mod string) ([]string, error) {
 	if b, err := os.ReadFile(filepath.Join(dir, "Makefile")); err == nil && makeInstallRE.Match(b) { //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
-		return []string{"make", "install", "SRC_HOME=" + dir}, nil
+		return []string{"make", "install", "SRC_HOME=" + home}, nil
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "justfile")); err == nil && justInstallRE.Match(b) { //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
 		return []string{"just", "install"}, nil
@@ -38,6 +43,39 @@ func Recipe(dir, mainPkg, mod string) ([]string, error) {
 		return []string{"go", "install", "./" + rel}, nil
 	}
 	return nil, fmt.Errorf("%s has no install recipe", dir)
+}
+
+// config is a repo's .deckhand.toml, for the rare repo that cannot take the standard shape.
+type config struct {
+	Version  []string `toml:"version"`  // arguments after the binary that print its version; default --version
+	Recipe   []string `toml:"recipe"`   // install command, replacing make, just and go install
+	Generate []string `toml:"generate"` // command run in the worktree before the recipe
+	Prefix   string   `toml:"prefix"`   // env var that receives the staging dir; default PREFIX for non-Go repos
+}
+
+func (c config) versionArgs() []string {
+	if len(c.Version) > 0 {
+		return c.Version
+	}
+	return []string{"--version"}
+}
+
+// loadConfig reads .deckhand.toml from the branch being built, never the working tree. A branch
+// without the file has the zero config.
+func loadConfig(ctx context.Context, dir, branch string) (config, error) {
+	var c config
+	_, err := gitclone.Git(ctx, dir, "cat-file", "-e", branch+":.deckhand.toml")
+	if err != nil {
+		return c, nil //nolint:nilerr // No file on the branch: nothing overrides.
+	}
+	body, err := gitclone.Git(ctx, dir, "show", branch+":.deckhand.toml")
+	if err != nil {
+		return c, fmt.Errorf("read .deckhand.toml: %w", err)
+	}
+	if err := toml.Unmarshal([]byte(body), &c); err != nil {
+		return c, fmt.Errorf("parse .deckhand.toml: %w", err)
+	}
+	return c, nil
 }
 
 // SameBuild fails when the new binary dropped a build tag or an -ldflags flag the old one carried.
@@ -99,7 +137,7 @@ func (m *Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, 
 		return "", fmt.Errorf("%s has no default branch", dir)
 	}
 	if p.Meta["uv"] != "" {
-		return sh.Combined(ctx, "", nil, "uv", "tool", "install", "--force", fmt.Sprintf("%s @ git+file://%s@%s", p.Name, dir, branch))
+		return sh.Combined(ctx, "", nil, "uv", uvInstallArgs(p, dir, branch)...)
 	}
 	scratchRoot := filepath.Join(m.home, ".cache", "deckhand", "build")
 	if err := os.MkdirAll(scratchRoot, 0o750); err != nil {
@@ -115,10 +153,33 @@ func (m *Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, 
 		return "", fmt.Errorf("worktree: %w", err)
 	}
 	defer func() { _, _ = gitclone.Git(context.WithoutCancel(ctx), dir, "worktree", "remove", "--force", wt) }()
-	return m.build(ctx, p, wt, filepath.Join(scratch, "stage"))
+	cfg, err := loadConfig(ctx, dir, branch)
+	if err != nil {
+		return "", err
+	}
+	return m.build(ctx, p, cfg, wt, filepath.Join(scratch, "stage"))
 }
 
-func (*Manager) build(ctx context.Context, p manager.Pkg, wt, stage string) (string, error) {
+// uvInstallArgs reinstalls a clone tool pinned to the branch, keeping the receipt's python, extras
+// and extra requirements (Meta python, extras, with).
+func uvInstallArgs(p manager.Pkg, dir, branch string) []string {
+	args := []string{"tool", "install", "--force"}
+	if py := p.Meta["python"]; py != "" {
+		args = append(args, "--python", py)
+	}
+	for w := range strings.SplitSeq(p.Meta["with"], "\n") {
+		if w != "" {
+			args = append(args, "--with", w)
+		}
+	}
+	name := p.Name
+	if ex := p.Meta["extras"]; ex != "" {
+		name += "[" + ex + "]"
+	}
+	return append(args, fmt.Sprintf("%s @ git+file://%s@%s", name, dir, branch))
+}
+
+func (*Manager) build(ctx context.Context, p manager.Pkg, cfg config, wt, stage string) (string, error) {
 	bin := filepath.Base(p.Paths[p.Bins[0]])
 	var log strings.Builder
 	if _, err := os.Stat(filepath.Join(wt, "package.json")); err == nil {
@@ -132,14 +193,34 @@ func (*Manager) build(ctx context.Context, p manager.Pkg, wt, stage string) (str
 	if bi, err := buildinfo.ReadFile(p.Paths[p.Bins[0]]); err == nil {
 		mod = bi.Main.Path
 	}
-	args, err := Recipe(wt, p.Meta["main"], mod)
-	if err != nil {
-		return "", err
+	args := cfg.Recipe
+	if len(args) == 0 {
+		var err error
+		if args, err = Recipe(wt, p.Meta["dir"], p.Meta["main"], mod); err != nil {
+			return "", err
+		}
 	}
 	if err := os.MkdirAll(filepath.Join(stage, "bin"), 0o750); err != nil {
 		return "", fmt.Errorf("stage dir: %w", err)
 	}
-	env := []string{"GOBIN=" + filepath.Join(stage, "bin"), "PREFIX=" + stage, "SRC_HOME=" + p.Meta["dir"]}
+	// GOBIN is the bin dir; PREFIX is the root, and a Go repo's own installer (rgit-install) reads it
+	// as the bin dir, so only a repo without go.mod gets it.
+	env := []string{"SRC_HOME=" + p.Meta["dir"]}
+	if _, err := os.Stat(filepath.Join(wt, "go.mod")); err == nil {
+		env = append(env, "GOBIN="+filepath.Join(stage, "bin"))
+		if cfg.Prefix != "" {
+			env = append(env, cfg.Prefix+"="+stage)
+		}
+	} else {
+		env = append(env, cmp.Or(cfg.Prefix, "PREFIX")+"="+stage)
+	}
+	if len(cfg.Generate) > 0 {
+		out, err := sh.Combined(ctx, wt, env, cfg.Generate[0], cfg.Generate[1:]...)
+		log.WriteString(out)
+		if err != nil {
+			return log.String(), err
+		}
+	}
 	out, err := sh.Combined(ctx, wt, env, args[0], args[1:]...)
 	log.WriteString(out)
 	if err != nil {
@@ -147,7 +228,11 @@ func (*Manager) build(ctx context.Context, p manager.Pkg, wt, stage string) (str
 	}
 	staged := filepath.Join(stage, "bin", bin)
 	dest := p.Paths[p.Bins[0]]
-	if err := checkStaged(dest, staged); err != nil {
+	head, err := gitclone.Git(ctx, wt, "rev-parse", "HEAD")
+	if err != nil {
+		return log.String(), err
+	}
+	if err := checkStaged(ctx, dest, staged, strings.TrimSpace(head), cfg.versionArgs()); err != nil {
 		return log.String(), err
 	}
 	before, _ := fileHash(dest)
@@ -160,18 +245,29 @@ func (*Manager) build(ctx context.Context, p manager.Pkg, wt, stage string) (str
 	return log.String(), nil
 }
 
-// checkStaged requires a staged binary and, for Go, the replaced binary's build settings.
-func checkStaged(dest, staged string) error {
+// checkStaged requires a staged binary. A Go one keeps the replaced binary's build settings; any
+// other must print the new commit from its version command.
+func checkStaged(ctx context.Context, dest, staged, head string, versionArgs []string) error {
 	if _, err := os.Stat(staged); err != nil {
 		return fmt.Errorf("recipe left no %s: %w", filepath.Base(staged), err)
 	}
 	updated, err := buildinfo.ReadFile(staged)
 	if err != nil {
-		return nil //nolint:nilerr // Not a Go binary: nothing to compare.
+		vctx, cancel := context.WithTimeout(ctx, versionTimeout)
+		defer cancel()
+		out, err := sh.Run(vctx, "", nil, staged, versionArgs...)
+		if err != nil {
+			return fmt.Errorf("staged %s version: %w", filepath.Base(staged), err)
+		}
+		first, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
+		if rev := LastSHA(first); rev == "" || !sameCommit(head, rev) {
+			return fmt.Errorf("staged %s reports %q, not commit %s", filepath.Base(staged), first, short(head))
+		}
+		return nil
 	}
 	old, err := buildinfo.ReadFile(dest)
 	if err != nil {
-		return nil //nolint:nilerr // The old binary is gone or not Go: nothing to compare.
+		return nil
 	}
 	return SameBuild(old, updated)
 }

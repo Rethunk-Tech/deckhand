@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
@@ -102,6 +103,20 @@ func TestReportAndBootstrap(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "cmdline-tools", "latest", "bin", "sdkmanager")); err != nil {
 		t.Errorf("sdkmanager not installed: %v", err)
+	}
+	bin := filepath.Join(root, "cmdline-tools", "latest", "bin")
+	_ = os.Remove(filepath.Join(bin, "sdkmanager"))
+	if err := os.WriteFile(filepath.Join(bin, "sdkmanager"), []byte("#!/bin/sh\necho sdkmanager \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := m.Update(t.Context(), byName["platform-tools"], ""); err != nil || !strings.Contains(out, "sdkmanager --sdk_root="+root+" --install platform-tools") {
+		t.Errorf("sdkmanager fallback = %q, %v", out, err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "android"), []byte("#!/bin/sh\necho android \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := m.Update(t.Context(), byName["build-tools;36.0.0"], ""); err != nil || !strings.Contains(out, "android sdk --sdk="+root+" install build-tools/36.0.0") {
+		t.Errorf("android argv = %q, %v", out, err)
 	}
 	pkgs, _ = m.Installed(t.Context())
 	for _, p := range pkgs {

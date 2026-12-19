@@ -254,17 +254,23 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.
 	return rel, nil
 }
 
-// Update installs cmdline-tools itself, or runs sdkmanager for any other package.
+// Update installs cmdline-tools itself, or runs the android CLI (sdkmanager's replacement, which
+// takes a/b/c names) for any other package; older cmdline-tools fall back to sdkmanager.
 func (m *Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, error) {
 	if p.Name == cmdlineTools {
 		return m.bootstrap(ctx)
 	}
-	sdkmanager := filepath.Join(m.root, "cmdline-tools", "latest", "bin", "sdkmanager")
-	if _, err := os.Stat(sdkmanager); err != nil {
-		return "", errors.New("sdkmanager is missing: run `deckhand apply android:cmdline-tools;latest` first")
+	bin := filepath.Join(m.root, "cmdline-tools", "latest", "bin")
+	if tool := filepath.Join(bin, "android"); exists(tool) {
+		return sh.Combined(ctx, "", nil, tool, "sdk", "--sdk="+m.root, "install", strings.ReplaceAll(p.Name, ";", "/"))
 	}
-	return sh.Combined(ctx, "", nil, sdkmanager, "--sdk_root="+m.root, "--install", p.Name)
+	if tool := filepath.Join(bin, "sdkmanager"); exists(tool) {
+		return sh.Combined(ctx, "", nil, tool, "--sdk_root="+m.root, "--install", p.Name)
+	}
+	return "", errors.New("the android CLI (and sdkmanager) is missing: run `deckhand apply android:cmdline-tools;latest` first")
 }
+
+func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 
 // bootstrap downloads the commandlinetools zip, verifies its sha1, extracts it beside the target
 // and renames it into cmdline-tools/latest.

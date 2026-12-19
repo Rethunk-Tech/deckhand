@@ -6,6 +6,9 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Changed
+- android: package updates run `android sdk install` (sdkmanager is deprecated in cmdline-tools 24), keeping `sdkmanager` only when the `android` binary is absent.
+
 ### Added
 - android: reports `~/Android/Sdk` packages (ANDROID_HOME) against Google's repository manifest; platform-tools, emulator and cmdline-tools get upgrade targets via `sdkmanager`, and updating `cmdline-tools;latest` installs sdkmanager itself (sha1-verified, no sudo). Versioned packages note the newest available.
 - appimage: Mortar shows as `self` with its embedded version (read from the extracted binary, never launched) and latest from its GitHub releases; other self-updating AppImages go in `selfUpdaters`.

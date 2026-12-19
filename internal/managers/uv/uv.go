@@ -106,6 +106,10 @@ func (m *Manager) Parse(out string) []manager.Pkg {
 		}
 		if u := units[p.Name]; u != "" {
 			p.Flags = append(p.Flags, "self")
+			if p.Meta == nil {
+				p.Meta = map[string]string{}
+			}
+			p.Meta["info_latest"] = "1"
 			p.Note = u + " upgrades it"
 		}
 		pkgs = append(pkgs, p)

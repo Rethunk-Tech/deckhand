@@ -581,6 +581,9 @@ func bucket(rep *Report, r Row) {
 	info := hasInfoFlag(r.Flags) || slices.Contains(r.Flags, "ahead") || slices.Contains(r.Flags, "unorderable") ||
 		slices.Contains(r.Flags, "held")
 	switch {
+	case info && r.Note == "" && r.Latest != "" && r.Latest == r.Installed:
+		// A system or nightly row that is up to date has nothing to say.
+		rep.Current = append(rep.Current, r)
 	case info:
 		rep.Info = append(rep.Info, r)
 	case r.Target != "":

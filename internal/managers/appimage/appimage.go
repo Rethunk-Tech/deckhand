@@ -175,7 +175,7 @@ func (*Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.Re
 		var rel struct {
 			Tag string `json:"tag_name"`
 		}
-		if err := web.JSON(ctx, apiBase+"/repos/"+repo+"/releases/latest", "application/vnd.github+json", &rel); err != nil {
+		if err := web.JSONAuth(ctx, apiBase+"/repos/"+repo+"/releases/latest", "application/vnd.github+json", web.GitHubAuth(ctx), &rel); err != nil {
 			return manager.Release{}, fmt.Errorf("%s latest: %w", repo, err)
 		}
 		latest := strings.TrimPrefix(rel.Tag, "v")

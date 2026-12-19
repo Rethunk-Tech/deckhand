@@ -22,6 +22,7 @@ Notable changes to `deckhand`. The format follows
 - `.deckhand.toml` at a clone's root, read from the built branch, overrides the version command, recipe, generate step and prefix variable.
 
 ### Fixed
+- Up-to-date system and nightly rows count as current, self-updating uv tools show their latest, and GitHub release lookups authenticate through gh (the anonymous API limit left Mortar unknown).
 - snap: rows show the pending refresh version, or the installed one, as latest instead of unknown.
 - rustup: the nightly row shows the latest from `rustup check` instead of unknown.
 - clone: a Go binary whose module path is declared by a go.mod at a fleet clone's root or one directory down (a fork keeping its upstream path, as wails3) is claimed when the clone holds its revision.
@@ -37,6 +38,7 @@ Notable changes to `deckhand`. The format follows
 [Unreleased]: https://github.com/Rethunk-Tech/deckhand/commits/main
 
 ### Fixed
+- Up-to-date system and nightly rows count as current, self-updating uv tools show their latest, and GitHub release lookups authenticate through gh (the anonymous API limit left Mortar unknown).
 - npm updates of a package published to another registry (GitHub Packages) install from that registry with its token.
 - GitHub Packages lookups use the gh keyring login before a narrower `GITHUB_TOKEN`.
 

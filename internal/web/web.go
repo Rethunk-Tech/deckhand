@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os/exec"
+	"strings"
 	"time"
 
 	httpkit "github.com/Rethunk-Tech/go-httpkit"
@@ -49,4 +51,20 @@ func Text(ctx context.Context, url string) (string, error) {
 		return "", fmt.Errorf("get %s: %w", url, err)
 	}
 	return string(b), nil
+}
+
+// GitHubAuth returns a Bearer header from gh, or empty: the keyring login first, since a
+// GITHUB_TOKEN in the env is often narrower (no read:packages), then whatever gh serves.
+// The unauthenticated API allows 60 calls an hour, which a few reports exhaust.
+func GitHubAuth(ctx context.Context) string {
+	for _, env := range [][]string{{"GITHUB_TOKEN=", "GH_TOKEN="}, nil} {
+		cmd := exec.CommandContext(ctx, "gh", "auth", "token")
+		if env != nil {
+			cmd.Env = append(cmd.Environ(), env...)
+		}
+		if out, err := cmd.Output(); err == nil && strings.TrimSpace(string(out)) != "" {
+			return "Bearer " + strings.TrimSpace(string(out))
+		}
+	}
+	return ""
 }

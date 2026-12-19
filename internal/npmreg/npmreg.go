@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
-	"github.com/Rethunk-Tech/deckhand/internal/sh"
 	"github.com/Rethunk-Tech/deckhand/internal/web"
 )
 
@@ -110,12 +109,7 @@ func Auth(ctx context.Context, reg string, files ...string) string {
 		p = p[:i]
 	}
 	if u.Host == "npm.pkg.github.com" {
-		// The keyring login first: a GITHUB_TOKEN in the env is often a narrower token without read:packages.
-		for _, env := range [][]string{{"GITHUB_TOKEN=", "GH_TOKEN="}, nil} {
-			if t, err := sh.Run(ctx, "", env, "gh", "auth", "token"); err == nil && strings.TrimSpace(t) != "" {
-				return "Bearer " + strings.TrimSpace(t)
-			}
-		}
+		return web.GitHubAuth(ctx)
 	}
 	return ""
 }

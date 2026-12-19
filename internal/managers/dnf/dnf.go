@@ -1,0 +1,127 @@
+// Package dnf reports rpm updates and looks up single rpm-owned tools; it never applies.
+package dnf
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strings"
+
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
+	"github.com/Rethunk-Tech/deckhand/internal/sh"
+)
+
+// Manager is the report-only dnf manager.
+type Manager struct{ manager.Judge }
+
+// New returns the manager.
+func New() *Manager { return &Manager{} }
+
+// ID is the manager id used in MANAGER: and JSON.
+func (*Manager) ID() string { return "dnf" }
+
+// Detect reports whether dnf is on PATH.
+func (*Manager) Detect() bool { _, err := exec.LookPath("dnf"); return err == nil }
+
+// Prefixes lists no tree: system dirs are not user-writable, so unowned never looks there.
+func (*Manager) Prefixes() []string { return nil }
+
+var (
+	pkgRE      = regexp.MustCompile(`^(\S+)\.(x86_64|noarch|i686|aarch64|src)\s+(\S+)\s+(\S+)$`)
+	progressRE = regexp.MustCompile(`^\s*(.+?)\s+\d+% \|`)
+)
+
+// Installed runs `dnf check-update --assumeno` (stdin closed; exit 100 means updates): the plain
+// form, since --json prints {} and exit 0 even when a repo fails GPG verification.
+func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
+	out, err := sh.Combined(ctx, "", nil, "dnf", "check-update", "--assumeno")
+	var ee *exec.ExitError
+	if err != nil && (!errors.As(err, &ee) || ee.ExitCode() != 100) {
+		return nil, fmt.Errorf("dnf check-update: %w", err)
+	}
+	pkgs := Parse(out)
+	if len(pkgs) > 0 {
+		fillInstalled(ctx, pkgs)
+	}
+	return pkgs, nil
+}
+
+// Parse reads outdated package lines and attributes each verification error to the repo named on
+// the progress line before it, as a note on a `dnf` row.
+func Parse(out string) []manager.Pkg {
+	var pkgs []manager.Pkg
+	var warns []string
+	repo := ""
+	for line := range strings.Lines(out) {
+		line = strings.TrimRight(line, "\n")
+		switch m := pkgRE.FindStringSubmatch(line); {
+		case m != nil:
+			pkgs = append(pkgs, manager.Pkg{
+				Name: m[1] + "." + m[2], Flags: []string{"system"}, Meta: map[string]string{"next": m[3]},
+				Note: "-> " + m[3] + ": sudo dnf upgrade " + m[1],
+			})
+		case strings.Contains(line, "verification error"):
+			warns = append(warns, fmt.Sprintf("repo %q: %s", repo, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), ">>>"))))
+		default:
+			if pm := progressRE.FindStringSubmatch(line); pm != nil {
+				repo = pm[1]
+			}
+		}
+	}
+	if len(warns) > 0 {
+		pkgs = append(pkgs, manager.Pkg{Name: "dnf", Flags: []string{"system"}, Note: strings.Join(warns, "; "), Meta: map[string]string{}})
+	}
+	return pkgs
+}
+
+func fillInstalled(ctx context.Context, pkgs []manager.Pkg) {
+	args := []string{"-q", "--qf", "%{NAME}.%{ARCH}\t%{EVR}\n"}
+	for _, p := range pkgs {
+		if p.Name != "dnf" {
+			args = append(args, p.Name)
+		}
+	}
+	out, _ := sh.Run(ctx, "", nil, "rpm", args...)
+	have := map[string]string{}
+	for line := range strings.Lines(out) {
+		if n, v, ok := strings.Cut(strings.TrimRight(line, "\n"), "\t"); ok {
+			have[n] = v
+		}
+	}
+	for i := range pkgs {
+		pkgs[i].Version = have[pkgs[i].Name]
+	}
+}
+
+// Latest reports the pending version.
+func (*Manager) Latest(_ context.Context, p manager.Pkg, _ string) (manager.Release, error) {
+	v := p.Meta["next"]
+	return manager.Release{Decided: true, Outdated: v != "", Target: v, Overall: v}, nil
+}
+
+// Update is never applied: root work is printed, not run.
+func (*Manager) Update(context.Context, manager.Pkg, string) (string, error) {
+	return "", errors.New("dnf rows are report only: run the sudo dnf upgrade line")
+}
+
+// Lookup describes one rpm-owned tool as current: by its PATH binary (fd -> fd-find), else by package name.
+func (*Manager) Lookup(ctx context.Context, name string) (manager.Pkg, bool) {
+	const qf = "%{NAME}\t%{EVR}\n"
+	out := ""
+	if path, err := exec.LookPath(name); err == nil {
+		out, _ = sh.Run(ctx, "", nil, "rpm", "-qf", "--qf", qf, path)
+	}
+	if out == "" {
+		var err error
+		if out, err = sh.Run(ctx, "", nil, "rpm", "-q", "--qf", qf, name); err != nil {
+			return manager.Pkg{}, false
+		}
+	}
+	n, v, ok := strings.Cut(strings.TrimSpace(strings.SplitN(out, "\n", 2)[0]), "\t")
+	if !ok {
+		return manager.Pkg{}, false
+	}
+	return manager.Pkg{Name: n, Version: v, Bins: []string{name}, Flags: []string{"system"}}, true
+}

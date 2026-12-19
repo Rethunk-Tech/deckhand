@@ -1,15 +1,27 @@
 // Package registry is the single list of managers, in claim order: local clone first, then the
-// language managers.
+// language managers, the system-package managers, the self-updaters, and unowned last.
 package registry
 
 import (
 	"slices"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/appimage"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/brew"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/bun"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/bunrt"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/cargo"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/clone"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/dnf"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/dotnet"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/flatpak"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/gomgr"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/gotc"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/npm"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/rustup"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/selfupd"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/snap"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/unowned"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/uv"
 )
 
@@ -18,7 +30,11 @@ var SkipOnlyHolds = []string{"clone", "flatpak", "appimage"}
 
 // All returns every manager, detected or not.
 func All() []manager.Manager {
-	return []manager.Manager{clone.New(), gomgr.New(), cargo.New(), uv.New(), bun.New()}
+	b := brew.New()
+	return []manager.Manager{
+		clone.New(), gomgr.New(), cargo.New(), rustup.New(), uv.New(), bun.New(), bunrt.New(), gotc.New(),
+		b, flatpak.New(), snap.New(), dnf.New(), dotnet.New(), npm.New(b.Prefixes), appimage.New(), selfupd.New(), unowned.New(),
+	}
 }
 
 // Split divides all into detected and skipped managers.

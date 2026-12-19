@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	safefs "github.com/Rethunk-Tech/go-safefs"
@@ -69,7 +70,7 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	if err != nil {
 		return nil, fmt.Errorf("uv tool list: %w", err)
 	}
-	return m.Parse(out), nil
+	return append(m.Parse(out), m.pythons(ctx)...), nil
 }
 
 var headRE = regexp.MustCompile(`^(\S+) v(\S+)(?: \[required:\s*(.*)\])?$`)
@@ -123,6 +124,9 @@ type pypiDoc struct {
 
 // Latest reads PyPI's JSON: no fully yanked versions, no pre or dev releases unless installed is one.
 func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (manager.Release, error) {
+	if minor := p.Meta["python"]; minor != "" {
+		return m.pythonLatest(ctx, minor, p.Version, ceiling)
+	}
 	keepPre := false
 	if v, ok := parse(p.Version); ok {
 		keepPre = v.prerelease()
@@ -221,6 +225,9 @@ func (m *Manager) UpdateArgs(p manager.Pkg, target, overall string) ([]string, e
 
 // Update runs UpdateArgs and records the specifier it wrote.
 func (m *Manager) Update(ctx context.Context, p manager.Pkg, target string) (string, error) {
+	if minor := p.Meta["python"]; minor != "" {
+		return sh.Combined(ctx, "", nil, "uv", "python", "upgrade", minor)
+	}
 	rel, err := m.Latest(ctx, p, "")
 	if err != nil {
 		return "", err
@@ -260,4 +267,80 @@ func (m *Manager) record(ctx context.Context, name string) error {
 		return fmt.Errorf("write %s: %w", m.state, err)
 	}
 	return nil
+}
+
+type pyEntry struct {
+	Version string  `json:"version"`
+	Path    *string `json:"path"`
+	Variant string  `json:"variant"`
+	Impl    string  `json:"implementation"`
+}
+
+func pyList(ctx context.Context, args ...string) ([]pyEntry, error) {
+	out, err := sh.Run(ctx, "", nil, "uv", append([]string{"python", "list", "--output-format", "json"}, args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("uv python list: %w", err)
+	}
+	var es []pyEntry
+	if err := json.Unmarshal([]byte(out), &es); err != nil {
+		return nil, fmt.Errorf("parse uv python list: %w", err)
+	}
+	return es, nil
+}
+
+// pythons lists the uv-managed interpreters, one row per minor. A failed listing yields none:
+// the tools stay reportable.
+func (m *Manager) pythons(ctx context.Context) []manager.Pkg {
+	es, err := pyList(ctx, "--only-installed")
+	if err != nil {
+		return nil
+	}
+	root := filepath.Join(m.home, ".local", "share", "uv", "python") + string(os.PathSeparator)
+	var pkgs []manager.Pkg
+	seen := map[string]bool{}
+	for _, e := range es {
+		if e.Path == nil || !strings.HasPrefix(*e.Path, root) || e.Impl != "cpython" || e.Variant != "default" {
+			continue
+		}
+		parts := strings.Split(e.Version, ".")
+		if len(parts) < 2 {
+			continue
+		}
+		minor := parts[0] + "." + parts[1]
+		if seen[minor] {
+			continue
+		}
+		seen[minor] = true
+		name := "python" + minor
+		p := manager.Pkg{Name: name, Version: e.Version, Meta: map[string]string{"python": minor}, Paths: map[string]string{}}
+		if link := filepath.Join(m.home, ".local", "bin", name); lexists(link) {
+			p.Bins = []string{name}
+			p.Paths[name] = link
+		}
+		pkgs = append(pkgs, p)
+	}
+	return pkgs
+}
+
+func lexists(path string) bool { _, err := os.Lstat(path); return err == nil }
+
+// pythonLatest takes the downloads uv lists for the minor; uv hides one that is not newer.
+func (m *Manager) pythonLatest(ctx context.Context, minor, installed, ceiling string) (manager.Release, error) {
+	vs, err := m.cache.Get("python:"+minor, func() ([]string, error) {
+		es, err := pyList(ctx, "--all-versions")
+		if err != nil {
+			return nil, err
+		}
+		var out []string
+		for _, e := range es {
+			if e.Path == nil && e.Impl == "cpython" && e.Variant == "default" && strings.HasPrefix(e.Version, minor+".") {
+				out = append(out, e.Version)
+			}
+		}
+		return out, nil
+	})
+	if err != nil {
+		return manager.Release{}, err
+	}
+	return manager.Pick(m, append(slices.Clone(vs), installed), ceiling), nil
 }

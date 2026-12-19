@@ -1,0 +1,108 @@
+// Package unowned reports executables in user-writable PATH dirs that no manager claims.
+package unowned
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/Rethunk-Tech/deckhand/internal/gitclone"
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
+	"github.com/Rethunk-Tech/deckhand/internal/owner"
+)
+
+// Manager is the report-only unowned scanner; the report calls Scan after every other manager has claimed.
+type Manager struct {
+	manager.Judge
+	home string
+	path string
+}
+
+// New returns the scanner for the calling process's PATH.
+func New() *Manager {
+	h, _ := os.UserHomeDir()
+	return &Manager{home: h, path: os.Getenv("PATH")}
+}
+
+// ID is the manager id used in MANAGER: and JSON.
+func (*Manager) ID() string { return "unowned" }
+
+// Detect is always true: there is always a PATH to scan.
+func (*Manager) Detect() bool { return true }
+
+// Prefixes lists no tree.
+func (*Manager) Prefixes() []string { return nil }
+
+// Installed lists nothing: Scan does the work, with the claims in hand.
+func (*Manager) Installed(context.Context) ([]manager.Pkg, error) { return nil, nil }
+
+// skippedDir reports a PATH dir that never holds host tools: dependency shims, guard shims, SDK trees.
+func (m *Manager) skippedDir(dir string) bool {
+	return slices.Contains(strings.Split(dir, string(os.PathSeparator)), "node_modules") ||
+		strings.HasPrefix(dir, filepath.Join(m.home, ".claude")+string(os.PathSeparator)) ||
+		strings.HasPrefix(dir, filepath.Join(m.home, "Android", "Sdk")+string(os.PathSeparator))
+}
+
+// Scan walks the user-writable PATH dirs. A file is skipped when claimed, a leftover (*.old, *.bak),
+// under a failed manager's tree (its claims are unknown), or a link resolving into a manager's
+// tree, a fleet clone, or a dir the user cannot write.
+func (m *Manager) Scan(claimed map[string]bool, fence manager.Fence) []manager.Pkg {
+	var pkgs []manager.Pkg
+	seen := map[string]bool{}
+	clones := []string{gitclone.GithubRoot, gitclone.ProjectsDir}
+	for dir := range strings.SplitSeq(m.path, string(os.PathListSeparator)) {
+		if dir == "" || seen[dir] || m.skippedDir(dir) || manager.Under(dir, fence.Failed) {
+			continue
+		}
+		seen[dir] = true
+		if st, err := os.Stat(dir); err != nil || !owner.Mine(st) {
+			continue
+		}
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range ents {
+			path := filepath.Join(dir, e.Name())
+			if claimed[path] || strings.HasSuffix(e.Name(), ".old") || strings.HasSuffix(e.Name(), ".bak") {
+				continue
+			}
+			st, err := os.Stat(path)
+			if err != nil || !st.Mode().IsRegular() || st.Mode()&0o111 == 0 {
+				continue
+			}
+			if target, err := filepath.EvalSymlinks(path); err == nil && target != path {
+				if manager.Under(target, fence.Failed) || manager.Under(target, fence.All) || manager.Under(target, clones) || !owner.Mine(mustStat(filepath.Dir(target))) {
+					continue
+				}
+			}
+			pkgs = append(pkgs, manager.Pkg{
+				Name: e.Name(), Bins: []string{e.Name()}, Paths: map[string]string{e.Name(): path},
+				Flags: []string{"unowned"}, Note: path,
+			})
+		}
+	}
+	return pkgs
+}
+
+// mustStat returns the info of path, or of the filesystem root when it cannot be read, which the
+// user does not own.
+func mustStat(path string) os.FileInfo {
+	if st, err := os.Stat(path); err == nil {
+		return st
+	}
+	st, _ := os.Stat("/")
+	return st
+}
+
+// Latest is never asked: unowned rows are info.
+func (*Manager) Latest(context.Context, manager.Pkg, string) (manager.Release, error) {
+	return manager.Release{}, nil
+}
+
+// Update never applies: an unowned binary has no updater.
+func (*Manager) Update(context.Context, manager.Pkg, string) (string, error) {
+	return "", os.ErrInvalid
+}

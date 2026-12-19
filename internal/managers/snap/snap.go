@@ -54,7 +54,7 @@ func Parse(list, refresh string) []manager.Pkg {
 		if i == 0 || len(f) < 2 {
 			continue
 		}
-		p := manager.Pkg{Name: f[0], Version: f[1], Flags: []string{"system"}, Meta: map[string]string{}}
+		p := manager.Pkg{Name: f[0], Version: f[1], Flags: []string{"system"}, Meta: map[string]string{"info_latest": "1"}}
 		if v, ok := next[f[0]]; ok {
 			p.Meta["next"] = v
 			p.Note = "refresh available: " + v

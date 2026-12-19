@@ -20,6 +20,7 @@ Notable changes to `deckhand`. The format follows
 - `.deckhand.toml` at a clone's root, read from the built branch, overrides the version command, recipe, generate step and prefix variable.
 
 ### Fixed
+- snap: rows show the pending refresh version, or the installed one, as latest instead of unknown.
 - rustup: the nightly row shows the latest from `rustup check` instead of unknown.
 - clone: a Go binary whose module path is declared by a go.mod at a fleet clone's root or one directory down (a fork keeping its upstream path, as wails3) is claimed when the clone holds its revision.
 - dnf: non-root dnf5 failed repo_gpgcheck repos with "Signing key not found"; the keys root imported are copied into the user cache before check-update.

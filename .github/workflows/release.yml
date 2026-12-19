@@ -39,6 +39,6 @@ jobs:
           [ -n "$subject" ] || subject=$(git log -1 --format='%s' "$TAG")
           [ -n "$body" ] || body=$(git log -1 --format='%b' "$TAG")
           gh release create "$TAG" \
-            --title "$TAG — $subject" \
+            --title "$([ "$subject" = "$TAG" ] && echo "$TAG" || echo "$TAG — $subject")" \
             --notes "${body:-$subject}" \
             --verify-tag

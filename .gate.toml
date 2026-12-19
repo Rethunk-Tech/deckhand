@@ -18,10 +18,9 @@ needs = ["tools"]
 run = "go tool govulncheck ./..."
 needs = ["tools"]
 
-# Builds the pinned actionlint once, then lints the workflows; the module pins it like the
-# other tools, so a runner downloads nothing from GitHub releases.
+# actionlint lives in tools.mod: its yaml/v4 pin conflicts with the one go.mod requires.
 [gates.workflows]
-run = 'gate actions-allowed "$(go tool -n actionlint)"'
+run = 'gate actions-allowed "$(go tool -modfile=tools.mod -n actionlint)"'
 
 # Vets the module and its tests for every OS it builds a file for; add a GOOS here when a
 # file gains a build tag for it.

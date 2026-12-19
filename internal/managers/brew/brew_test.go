@@ -101,3 +101,20 @@ func TestLatestFlagsAMajorCrossing(t *testing.T) {
 		t.Error("1.4.0 -> 1.5.0 is not major")
 	}
 }
+
+func TestLatestOrdersRevisionSuffixes(t *testing.T) {
+	t.Parallel()
+	p := manager.Pkg{Name: "llvm", Version: "21.1.0_1", Meta: map[string]string{"tap": "homebrew/core", "current": "22.1.0", "hold_max": "21.1.0_2"}}
+	rel, err := brew.New().Latest(t.Context(), p, "")
+	if err != nil || rel.Outdated || len(rel.Flags) != 1 || rel.Flags[0] != "held" {
+		t.Errorf("22.1.0 is past the hold: %+v %v", rel, err)
+	}
+	p.Meta["hold_max"] = ""
+	if rel, _ := brew.New().Latest(t.Context(), p, ""); !rel.Major {
+		t.Error("21.1.0_1 -> 22.1.0 is major")
+	}
+	p.Meta["current"] = "21.1.0_2"
+	if rel, _ := brew.New().Latest(t.Context(), p, ""); !rel.Outdated || rel.Major {
+		t.Errorf("a revision bump is a minor update: %+v", rel)
+	}
+}

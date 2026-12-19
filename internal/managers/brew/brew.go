@@ -183,13 +183,13 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.
 			return manager.Release{Flags: []string{"untracked"}, Note: "tap formula declares no version"}, nil
 		}
 		latest = v
-		c, ok := semverish.Compare(v, p.Version)
+		c, ok := compare(v, p.Version)
 		outdated = v != p.Version && (!ok || c > 0)
 	}
 	rel := manager.Release{Decided: true, Target: latest, Overall: latest}
 	switch {
 	case !outdated:
-	case !manager.WithinMax(p, latest):
+	case !withinMax(p, latest):
 		rel.Flags = []string{"held"}
 	default:
 		rel.Outdated = true
@@ -251,11 +251,13 @@ func (m *Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, 
 // crossesMajor reports whether latest is in a later major than installed; an unorderable pair
 // never is, since brew's own verdict stands for it.
 func crossesMajor(installed, latest string) bool {
-	ceil, ok := manager.Semver{}.Ceiling(installed)
+	base, _ := splitRevision(installed)
+	ceil, ok := manager.Semver{}.Ceiling(base)
 	if !ok {
 		return false
 	}
-	c, ok := semverish.Compare(latest, ceil)
+	lb, _ := splitRevision(latest)
+	c, ok := semverish.Compare(lb, ceil)
 	return ok && c > 0
 }
 

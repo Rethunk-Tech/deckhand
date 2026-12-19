@@ -6,6 +6,8 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-19
+
 ### Changed
 - android: package updates run `android sdk install` (sdkmanager is deprecated in cmdline-tools 24), keeping `sdkmanager` only when the `android` binary is absent.
 

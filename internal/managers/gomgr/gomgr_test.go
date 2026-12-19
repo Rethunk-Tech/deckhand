@@ -1,7 +1,10 @@
 package gomgr_test
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
@@ -43,5 +46,19 @@ func TestInstalledAndLatestAgainstRealGo(t *testing.T) {
 	rel, err := m.Latest(t.Context(), manager.Pkg{Name: "golang.org/x/tools", Version: "v0.1.0"}, "v0.1.999999")
 	if err != nil || rel.Target == "" || rel.Overall == "" {
 		t.Errorf("Latest = %+v, %v", rel, err)
+	}
+}
+
+func TestGoEnvIgnoresTheWorkingModule(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if got := gomgr.GoEnv(t.Context(), "GOMOD"); strings.HasPrefix(got, dir) {
+		t.Errorf("GOMOD = %s, read the working module", got)
 	}
 }

@@ -34,7 +34,7 @@ func (*Manager) Detect() bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := sh.Run(ctx, "", nil, "go", "env", "GOTOOLCHAIN")
+	out, err := sh.Run(ctx, "/", nil, "go", "env", "GOTOOLCHAIN")
 	return err == nil && pinRE.MatchString(strings.TrimSpace(out))
 }
 
@@ -43,7 +43,7 @@ func (*Manager) Prefixes() []string { return nil }
 
 // Installed reads `go env GOVERSION`.
 func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
-	out, err := sh.Run(ctx, "", nil, "go", "env", "GOVERSION")
+	out, err := sh.Run(ctx, "/", nil, "go", "env", "GOVERSION")
 	if err != nil {
 		return nil, fmt.Errorf("go env GOVERSION: %w", err)
 	}

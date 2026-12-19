@@ -28,9 +28,27 @@ func TestPrefixesFollowPathAndSkipOtherManagersTrees(t *testing.T) {
 	if got := m.Prefixes(); len(got) != 1 || got[0] != filepath.Join(mine, "lib", "node_modules") {
 		t.Fatalf("Prefixes = %v", got)
 	}
+	// brew's keg ships npm; a user-installed global in brew's prefix is npm's.
+	for _, n := range []string{"npm", "other"} {
+		d := filepath.Join(brewed, "lib", "node_modules", n)
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "package.json"), []byte(`{"name":"`+n+`","version":"9.0.0"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	pkgs, err := m.Installed(t.Context())
-	if err != nil || len(pkgs) != 1 || pkgs[0].Version != "1.2.3" || pkgs[0].Bins[0] != "pk" {
-		t.Errorf("Installed = %+v, %v", pkgs, err)
+	if err != nil || len(pkgs) != 2 {
+		t.Fatalf("Installed = %+v, %v", pkgs, err)
+	}
+	for _, p := range pkgs {
+		if p.Name == "npm" {
+			t.Errorf("brew's npm listed: %+v", p)
+		}
+		if p.Name == "pkg" && (p.Version != "1.2.3" || p.Bins[0] != "pk") {
+			t.Errorf("pkg = %+v", p)
+		}
 	}
 }
 

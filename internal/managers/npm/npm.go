@@ -41,25 +41,31 @@ func (*Manager) Detect() bool { _, err := exec.LookPath("npm"); return err == ni
 func (m *Manager) Prefixes() []string {
 	var out []string
 	for _, pre := range m.prefixes() {
+		if m.brewed(pre) {
+			continue // brew's prefix tree is already brew's
+		}
 		out = append(out, filepath.Join(pre, "lib", "node_modules"))
 	}
 	return out
+}
+
+// brewKeg lists what brew's node formula ships in lib/node_modules; brew updates those, not npm.
+var brewKeg = map[string]bool{"npm": true, "node-gyp": true, "corepack": true}
+
+func (m *Manager) brewed(pre string) bool {
+	return m.other != nil && manager.Under(pre, m.other())
 }
 
 // prefixes finds each prefix holding global packages: a PATH dir named bin with a lib/node_modules sibling.
 func (m *Manager) prefixes() []string {
 	var out []string
 	seen := map[string]bool{}
-	var others []string
-	if m.other != nil {
-		others = m.other()
-	}
 	for dir := range strings.SplitSeq(m.path, string(os.PathListSeparator)) {
 		if dir == "" || filepath.Base(dir) != "bin" {
 			continue
 		}
 		pre := filepath.Dir(dir)
-		if seen[pre] || manager.Under(pre, others) {
+		if seen[pre] {
 			continue
 		}
 		seen[pre] = true
@@ -76,11 +82,15 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	for _, pre := range m.prefixes() {
 		root := filepath.Join(pre, "lib", "node_modules")
 		system := !ownedByMe(root)
+		brewed := m.brewed(pre)
 		ents, err := os.ReadDir(root)
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", root, err)
 		}
 		for _, e := range ents {
+			if brewed && brewKeg[e.Name()] {
+				continue
+			}
 			names := []string{e.Name()}
 			if strings.HasPrefix(e.Name(), "@") {
 				sub, _ := os.ReadDir(filepath.Join(root, e.Name()))

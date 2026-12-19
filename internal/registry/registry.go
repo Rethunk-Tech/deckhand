@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/android"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/appimage"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/brew"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/bun"
@@ -33,7 +34,7 @@ func All() []manager.Manager {
 	b := brew.New()
 	return []manager.Manager{
 		clone.New(), gomgr.New(), cargo.New(), rustup.New(), uv.New(), bun.New(), bunrt.New(), gotc.New(),
-		b, flatpak.New(), snap.New(), dnf.New(), dotnet.New(), npm.New(b.Prefixes), appimage.New(), selfupd.New(), unowned.New(),
+		b, flatpak.New(), snap.New(), dnf.New(), dotnet.New(), npm.New(b.Prefixes), android.New(), appimage.New(), selfupd.New(), unowned.New(),
 	}
 }
 

@@ -3,6 +3,7 @@ package npm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -140,10 +141,41 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (ma
 	return npmreg.Release(ctx, &m.cache, reg, npmreg.Auth(ctx, reg, rc...), p.Name, p.Version, ceiling)
 }
 
-// Update runs `npm i -g --prefix DIR NAME@X`.
-func (*Manager) Update(ctx context.Context, p manager.Pkg, target string) (string, error) {
+// Update runs `npm i -g --prefix DIR NAME@X`. A package from another registry than npmjs
+// (publishConfig, which npm install ignores) gets a temporary userconfig carrying the user's
+// npmrc plus that scope's registry and token, so the token never reaches argv.
+func (m *Manager) Update(ctx context.Context, p manager.Pkg, target string) (string, error) {
 	if target == "" {
 		target = "latest"
 	}
-	return sh.Combined(ctx, "", nil, "npm", "i", "-g", "--prefix", p.Meta["prefix"], p.Name+"@"+target)
+	args := []string{"i", "-g", "--prefix", p.Meta["prefix"]}
+	rc := npmreg.Files(m.home, p.Meta["prefix"])
+	reg := npmreg.RegistryFor(npmreg.Read(p.Meta["pkgjson"]), p.Name, rc...)
+	if scope, _, ok := strings.Cut(p.Name, "/"); ok && reg != "https://registry.npmjs.org" {
+		f, err := scopedUserconfig(m.home, scope, reg, npmreg.Auth(ctx, reg, rc...))
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = os.Remove(f) }()
+		args = append(args, "--userconfig", f)
+	}
+	return sh.Combined(ctx, "", nil, "npm", append(args, p.Name+"@"+target)...)
+}
+
+func scopedUserconfig(home, scope, reg, auth string) (string, error) {
+	base, _ := os.ReadFile(filepath.Join(home, ".npmrc")) //nolint:gosec // G304: the user's own ~/.npmrc
+	f, err := os.CreateTemp("", "deckhand-npmrc-")
+	if err != nil {
+		return "", fmt.Errorf("npmrc: %w", err)
+	}
+	body := string(base) + "\n" + scope + ":registry=" + reg + "/\n"
+	if tok, ok := strings.CutPrefix(auth, "Bearer "); ok {
+		body += "//" + strings.TrimPrefix(strings.TrimPrefix(reg, "https://"), "http://") + "/:_authToken=" + tok + "\n"
+	}
+	_, werr := f.WriteString(body)
+	if cerr := f.Close(); werr != nil || cerr != nil {
+		_ = os.Remove(f.Name())
+		return "", fmt.Errorf("npmrc: %w", errors.Join(werr, cerr))
+	}
+	return f.Name(), nil
 }

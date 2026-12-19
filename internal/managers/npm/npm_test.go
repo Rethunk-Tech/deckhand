@@ -33,3 +33,20 @@ func TestPrefixesFollowPathAndSkipOtherManagersTrees(t *testing.T) {
 		t.Errorf("Installed = %+v, %v", pkgs, err)
 	}
 }
+
+func TestScopedUserconfig(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".npmrc"), []byte("//registry.npmjs.org/:_authToken=x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := npm.ScopedUserconfig(home, "@o", "https://npm.pkg.github.com", "Bearer t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Remove(f) }()
+	b, _ := os.ReadFile(f)
+	want := "//registry.npmjs.org/:_authToken=x\n@o:registry=https://npm.pkg.github.com/\n//npm.pkg.github.com/:_authToken=t1\n"
+	if st, _ := os.Stat(f); string(b) != want || st.Mode().Perm() != 0o600 {
+		t.Errorf("rc = %q mode %v", b, st.Mode())
+	}
+}

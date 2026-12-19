@@ -20,6 +20,7 @@ Notable changes to `deckhand`. The format follows
 - `.deckhand.toml` at a clone's root, read from the built branch, overrides the version command, recipe, generate step and prefix variable.
 
 ### Fixed
+- npm updates of a package published to another registry (GitHub Packages) install from that registry with its token.
 - GitHub Packages lookups use the gh keyring login before a narrower `GITHUB_TOKEN`.
 
 - brew `_N` revisions are ordered in holds, major detection and tap compares; a dependency upgraded by apply no longer reports FAIL.
@@ -30,6 +31,7 @@ Notable changes to `deckhand`. The format follows
 [Unreleased]: https://github.com/Rethunk-Tech/deckhand/commits/main
 
 ### Fixed
+- npm updates of a package published to another registry (GitHub Packages) install from that registry with its token.
 - GitHub Packages lookups use the gh keyring login before a narrower `GITHUB_TOKEN`.
 
 - Clone builds pass the clone path as `SRC_HOME`, `GOBIN` only for Go repos and `PREFIX` only for others, keep a uv tool's python and extras on reinstall, check a non-Go staged binary reports the new commit, and read a dirty build of an older commit as outdated.

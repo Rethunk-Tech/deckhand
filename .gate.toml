@@ -34,3 +34,8 @@ run = "GOOS=windows GOARCH=amd64 go vet ./..."
 # guard is what keeps one definition serving both hooks.
 [gates.gitleaks]
 run = '[ -n "$CI" ] || gitleaks git --redact --no-banner --log-level warn'
+
+# The race detector is what keeps a manager goroutine from sharing state unnoticed; a
+# definition that says so is also what `gate doctor` and canon look for.
+[gates.test]
+run = "go test -race ./..."

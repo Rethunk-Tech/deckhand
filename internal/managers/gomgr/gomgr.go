@@ -112,6 +112,9 @@ func Group(dir string, ents []os.DirEntry) []manager.Pkg {
 		p.Paths[e.Name()] = file
 		p.Meta["main:"+e.Name()] = bi.Path
 		for _, s := range bi.Settings {
+			if s.Key == "-tags" && s.Value != "" {
+				p.Meta["tags:"+e.Name()] = s.Value
+			}
 			if s.Key == "vcs.revision" && s.Value != "" {
 				p.Meta["rev"] = s.Value
 			}
@@ -316,6 +319,15 @@ func InstallPath(mainPkg, mod, target string) string {
 	return withMajor(base, n) + rest
 }
 
+// installArgs is the `go install` argv for one bin, keeping the -tags its build info records.
+func installArgs(p manager.Pkg, bin, spec string) []string {
+	args := []string{"install"}
+	if t := p.Meta["tags:"+bin]; t != "" {
+		args = append(args, "-tags="+t)
+	}
+	return append(args, spec)
+}
+
 // Update runs `go install PKG@vX` for every bin of the row, into each bin's own directory.
 func (*Manager) Update(ctx context.Context, p manager.Pkg, target string) (string, error) {
 	if target == "" {
@@ -324,7 +336,7 @@ func (*Manager) Update(ctx context.Context, p manager.Pkg, target string) (strin
 	var log strings.Builder
 	for _, b := range p.Bins {
 		pkg := InstallPath(p.Meta["main:"+b], p.Name, target)
-		out, err := sh.Combined(ctx, "", []string{"GOBIN=" + filepath.Dir(p.Paths[b])}, "go", "install", pkg+"@"+target)
+		out, err := sh.Combined(ctx, "", []string{"GOBIN=" + filepath.Dir(p.Paths[b])}, "go", installArgs(p, b, pkg+"@"+target)...)
 		log.WriteString(out)
 		if err != nil {
 			return log.String(), err

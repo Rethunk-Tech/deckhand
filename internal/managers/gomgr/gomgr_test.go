@@ -73,3 +73,14 @@ func TestLowerKeepsTheOlderVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallArgsKeepBuildTags(t *testing.T) {
+	t.Parallel()
+	p := manager.Pkg{Meta: map[string]string{"tags:x": "a,b"}}
+	if got := strings.Join(gomgr.InstallArgs(p, "x", "m/x@v1"), " "); got != "install -tags=a,b m/x@v1" {
+		t.Errorf("tagged = %q", got)
+	}
+	if got := strings.Join(gomgr.InstallArgs(p, "y", "m/y@v1"), " "); got != "install m/y@v1" {
+		t.Errorf("untagged = %q", got)
+	}
+}

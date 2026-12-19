@@ -14,10 +14,17 @@ Please do not open a public issue for a suspected vulnerability first.
 
 ## What is in scope
 
-<!-- scaffold: the untrusted inputs this package handles, and each property a crafted input must not
-break (an escape, an unbounded allocation, a panic). One bullet each, naming the API. -->
+- Registry answers (proxy.golang.org, crates.io, PyPI, the npm registry) are parsed through size-capped
+  JSON and text reads; a hostile answer must not make deckhand run code, read outside its caps, or
+  panic (a panic exits 3).
+- Version strings from registries and installed binaries are only ordered, never executed or used as
+  paths.
+- A fleet clone's `--version` output is run only for an ELF file in a user-owned PATH directory whose
+  name matches a clone, and only its last hex run is read.
+- `holds.toml` and `tools.toml` are parsed strictly (unknown keys fail).
 
 ## What is out of scope
 
-<!-- scaffold: what the caller is trusted to have checked already, and behaviour that is intended
-rather than a vulnerability. -->
+- The user's PATH, the clones under `/usr/local/src` and `~/Projects`, and the files in
+  `~/.config/deckhand/` are trusted: whoever can write them already runs code as the user.
+- The argv in `tools.toml` entries is run as written; that is the feature.

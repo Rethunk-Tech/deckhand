@@ -1,0 +1,424 @@
+// Package report turns managers' installed packages and latest releases into the bucketed report.
+package report
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	httpkit "github.com/Rethunk-Tech/go-httpkit"
+
+	"github.com/Rethunk-Tech/deckhand/internal/hold"
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
+)
+
+// Unknown is the Latest of a row whose registry answer is missing.
+const Unknown = "unknown"
+
+// Row is one tool in the report.
+type Row struct {
+	Key         string   `json:"key"`
+	Tool        string   `json:"tool"`
+	Manager     string   `json:"manager"`
+	Installed   string   `json:"installed"`
+	Latest      string   `json:"latest"`
+	Target      string   `json:"target,omitempty"`
+	MajorTarget string   `json:"major_target,omitempty"`
+	Bins        []string `json:"bins,omitempty"`
+	Flags       []string `json:"flags,omitempty"`
+	Note        string   `json:"note,omitempty"`
+	pkg         manager.Pkg
+}
+
+// ManagerStatus records how one detected manager fared.
+type ManagerStatus struct {
+	ID          string `json:"id"`
+	Error       string `json:"error,omitempty"`
+	LatestError string `json:"latest_error,omitempty"`
+}
+
+// Report is the bucketed result; every row is in exactly one of Actionable, Major (also in
+// Actionable when it has both targets), Info or Current.
+type Report struct {
+	Actionable []Row           `json:"actionable"`
+	Major      []Row           `json:"major"`
+	Info       []Row           `json:"info"`
+	Current    []Row           `json:"current"`
+	Managers   []ManagerStatus `json:"managers"`
+	Degraded   bool            `json:"degraded"`
+}
+
+// infoFlags always send a row to info.
+var infoFlags = []string{"ghost", "service", "branch-build", "self", "untracked", "unresearched", "unowned", "pinned", "system"}
+
+// Options configure Collect.
+type Options struct {
+	Managers []manager.Manager
+	Holds    hold.File
+	Now      time.Time
+	// Filters are [MANAGER:]TOOL; empty means every tool.
+	Filters []string
+}
+
+// ErrNoTool is returned when a filter matches nothing.
+var ErrNoTool = errors.New("no tool named")
+
+// ErrNoManager is returned when no manager answered.
+var ErrNoManager = errors.New("no manager answered")
+
+type listed struct {
+	m    manager.Manager
+	pkgs []manager.Pkg
+	err  error
+}
+
+// Collect builds the report.
+func Collect(ctx context.Context, o Options) (Report, error) {
+	lists := make([]listed, len(o.Managers))
+	var wg sync.WaitGroup
+	for i, m := range o.Managers {
+		wg.Go(func() {
+			lists[i] = listed{m: m}
+			defer recoverInto(&lists[i].err)
+			lists[i].pkgs, lists[i].err = m.Installed(ctx)
+		})
+	}
+	wg.Wait()
+
+	var rep Report
+	rep.Managers = []ManagerStatus{}
+	claimed := map[string]bool{}
+	var rows []Row
+	answered := 0
+	for _, l := range lists {
+		st := ManagerStatus{ID: l.m.ID()}
+		if l.err != nil {
+			st.Error = l.err.Error()
+			rep.Degraded = true
+		} else {
+			answered++
+			for _, p := range claim(l.pkgs, claimed) {
+				rows = append(rows, newRow(l.m, p))
+			}
+		}
+		rep.Managers = append(rep.Managers, st)
+	}
+	if answered == 0 {
+		return rep, ErrNoManager
+	}
+	rows, err := filter(rows, o.Filters, rep.Managers)
+	if err != nil {
+		return rep, err
+	}
+	markDuplicates(rows)
+
+	byID := map[string]manager.Manager{}
+	for _, m := range o.Managers {
+		byID[m.ID()] = m
+	}
+	latestErr := make([]error, len(rows))
+	for i := range rows {
+		wg.Go(func() {
+			defer recoverInto(&latestErr[i])
+			latestErr[i] = resolve(ctx, byID[rows[i].Manager], &rows[i], o)
+		})
+	}
+	wg.Wait()
+	for i, e := range latestErr {
+		if e != nil && !isRowError(e) {
+			setLatestError(&rep, rows[i].Manager, e)
+		}
+	}
+	rep.Actionable, rep.Major, rep.Info, rep.Current = []Row{}, []Row{}, []Row{}, []Row{}
+	for _, r := range rows {
+		bucket(&rep, r)
+	}
+	return rep, nil
+}
+
+func recoverInto(err *error) {
+	if r := recover(); r != nil {
+		*err = fmt.Errorf("panic: %v", r)
+	}
+}
+
+// isRowError is a lookup failure scoped to one package (a 4xx such as a 404), not the registry being down.
+func isRowError(err error) bool {
+	var se *httpkit.StatusError
+	return errors.As(err, &se) && se.Code >= 400 && se.Code < 500 && se.Code != 429
+}
+
+func setLatestError(rep *Report, id string, err error) {
+	for i := range rep.Managers {
+		if rep.Managers[i].ID == id && rep.Managers[i].LatestError == "" {
+			rep.Managers[i].LatestError = err.Error()
+			rep.Degraded = true
+		}
+	}
+}
+
+// claim keeps each (bin, path) with the first manager that lists it; a later manager keeps only
+// the bins still unclaimed. A package left with no bin is dropped, unless it had none to begin with.
+func claim(pkgs []manager.Pkg, claimed map[string]bool) []manager.Pkg {
+	var out []manager.Pkg
+	var mine []string
+	for _, p := range pkgs {
+		if len(p.Bins) == 0 {
+			out = append(out, p)
+			continue
+		}
+		kept := p.Bins[:0:0]
+		for _, b := range p.Bins {
+			k := p.Paths[b]
+			if k == "" {
+				k = b
+			}
+			if claimed[k] {
+				continue
+			}
+			mine = append(mine, k)
+			kept = append(kept, b)
+		}
+		if len(kept) > 0 {
+			p.Bins = kept
+			out = append(out, p)
+		}
+	}
+	for _, k := range mine {
+		claimed[k] = true
+	}
+	return out
+}
+
+func newRow(m manager.Manager, p manager.Pkg) Row {
+	return Row{
+		Key: m.ID() + ":" + p.Name, Tool: p.Name, Manager: m.ID(), Installed: p.Version, Latest: Unknown,
+		Bins: p.Bins, Flags: slices.Clone(p.Flags), Note: p.Note, pkg: p,
+	}
+}
+
+func filter(rows []Row, filters []string, ms []ManagerStatus) ([]Row, error) {
+	if len(filters) == 0 {
+		return rows, nil
+	}
+	var out []Row
+	for _, f := range filters {
+		mgr, tool, qualified := strings.Cut(f, ":")
+		if !qualified {
+			mgr, tool = "", f
+		}
+		hit := false
+		for _, r := range rows {
+			if (mgr == "" || r.Manager == mgr) && (r.Tool == tool || slices.Contains(r.Bins, tool)) {
+				hit = true
+				if !slices.ContainsFunc(out, func(o Row) bool { return o.Key == r.Key }) {
+					out = append(out, r)
+				}
+			}
+		}
+		if !hit {
+			for _, s := range ms {
+				if s.Error != "" && (mgr == "" || mgr == s.ID) {
+					return nil, fmt.Errorf("unknown: manager %s failed (%s): %w", s.ID, s.Error, ErrNoTool)
+				}
+			}
+			return nil, fmt.Errorf("%w %s", ErrNoTool, f)
+		}
+	}
+	return out, nil
+}
+
+// markDuplicates flags rows from two managers sharing a bin name at different paths.
+func markDuplicates(rows []Row) {
+	type owner struct {
+		row  int
+		path string
+	}
+	seen := map[string]owner{}
+	for i, r := range rows {
+		for _, b := range r.Bins {
+			p := r.pkg.Paths[b]
+			if o, ok := seen[b]; ok && o.path != p && p != "" && rows[o.row].Manager != r.Manager {
+				for _, j := range []int{o.row, i} {
+					if !slices.Contains(rows[j].Flags, "duplicate") {
+						rows[j].Flags = append(rows[j].Flags, "duplicate")
+					}
+				}
+				continue
+			}
+			seen[b] = owner{i, p}
+		}
+	}
+}
+
+// resolve fills a row's Latest, Target, MajorTarget and flags. A non-nil return is a lookup failure
+// already recorded on the row.
+func resolve(ctx context.Context, m manager.Manager, r *Row, o Options) error {
+	if ghosted(r) {
+		addFlag(r, "ghost")
+		r.Note = joinNote(r.Note, r.pkg.Meta["ghost_fix"])
+		return nil
+	}
+	h, held := o.Holds.Find(r.Manager, r.Tool, r.Bins...)
+	if held && h.Expired(o.Now) {
+		addFlag(r, "hold-expired")
+		held = false
+	}
+	if held && h.Skip {
+		addFlag(r, "held")
+		return nil
+	}
+	if hasInfoFlag(r.Flags) {
+		return nil
+	}
+	ord := newOrdering(m)
+	ceil, ok := ord.Ceiling(r.Installed)
+	if r.Installed == "" || !ok {
+		r.Installed = cond(r.Installed == "", Unknown, r.Installed)
+		r.Note = joinNote(r.Note, "version not orderable")
+		addFlag(r, "unorderable")
+		return nil
+	}
+	capMax := ""
+	if held {
+		capMax = h.Max
+	}
+	if capMax != "" {
+		r.pkg.Meta = maps.Clone(r.pkg.Meta)
+		if r.pkg.Meta == nil {
+			r.pkg.Meta = map[string]string{}
+		}
+		r.pkg.Meta["hold_max"] = capMax
+		if c, ok := ord.Compare(capMax, ceil); ok && c < 0 {
+			ceil = capMax
+		}
+	}
+	rel, err := m.Latest(ctx, r.pkg, ceil)
+	if err != nil {
+		r.Note = joinNote(r.Note, "latest lookup failed: "+err.Error())
+		return err
+	}
+	r.Flags = append(r.Flags, rel.Flags...)
+	r.Note = joinNote(r.Note, rel.Note)
+	r.Latest = cond(rel.Overall == "", Unknown, rel.Overall)
+	if rel.Decided {
+		if rel.Outdated {
+			r.Target = rel.Target
+		}
+		return nil
+	}
+	return targets(ctx, m, r, ord, rel, ceil, capMax)
+}
+
+// ghosted reports whether a bin the manager lists is gone from disk.
+func ghosted(r *Row) bool {
+	for _, b := range r.Bins {
+		if p := r.pkg.Paths[b]; p != "" {
+			if _, err := os.Lstat(p); err != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// targets sets Target and MajorTarget from a registry answer, never downgrading and never crossing a hold.
+func targets(ctx context.Context, m manager.Manager, r *Row, ord ordering, rel manager.Release, ceil, capMax string) error {
+	if c, ok := ord.Compare(r.Installed, rel.Overall); ok && c > 0 {
+		addFlag(r, "ahead")
+		return nil
+	}
+	if c, ok := ord.Compare(rel.Target, r.Installed); ok && c > 0 {
+		r.Target = rel.Target
+	}
+	major := rel.Overall
+	if capMax != "" {
+		if c, ok := ord.Compare(major, capMax); ok && c > 0 {
+			hi, err := m.Latest(ctx, r.pkg, capMax)
+			if err != nil {
+				return err
+			}
+			major = hi.Target
+		}
+	}
+	if c, ok := ord.Compare(major, ceil); ok && c > 0 {
+		r.MajorTarget = major
+	}
+	if capMax != "" && r.Target == "" && r.MajorTarget == "" {
+		if c, ok := ord.Compare(rel.Overall, r.Installed); ok && c > 0 {
+			addFlag(r, "held")
+		}
+	}
+	return nil
+}
+
+// ordering wraps a manager's Orderer so resolve holds a concrete type.
+type ordering struct{ manager.Orderer }
+
+func newOrdering(m manager.Manager) ordering {
+	if o, ok := m.(manager.Orderer); ok {
+		return ordering{o}
+	}
+	return ordering{manager.Semver{}}
+}
+
+func cond(c bool, a, b string) string {
+	if c {
+		return a
+	}
+	return b
+}
+
+func joinNote(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + "; " + b
+}
+
+func addFlag(r *Row, f string) {
+	if !slices.Contains(r.Flags, f) {
+		r.Flags = append(r.Flags, f)
+	}
+}
+
+func hasInfoFlag(flags []string) bool {
+	return slices.ContainsFunc(flags, func(f string) bool { return slices.Contains(infoFlags, f) })
+}
+
+// bucket applies the precedence list: info flags, held skip, ahead, unorderable, held with no
+// target, target, major target, else current.
+func bucket(rep *Report, r Row) {
+	info := hasInfoFlag(r.Flags) || slices.Contains(r.Flags, "ahead") || slices.Contains(r.Flags, "unorderable") ||
+		slices.Contains(r.Flags, "held")
+	switch {
+	case info:
+		rep.Info = append(rep.Info, r)
+	case r.Target != "":
+		rep.Actionable = append(rep.Actionable, r)
+		if r.MajorTarget != "" {
+			rep.Major = append(rep.Major, r)
+		}
+	case r.MajorTarget != "":
+		rep.Major = append(rep.Major, r)
+	default:
+		rep.Current = append(rep.Current, r)
+	}
+}
+
+// ExitCode is 1 when apply would change something, else 0.
+func (r Report) ExitCode() int {
+	if len(r.Actionable) > 0 {
+		return 1
+	}
+	return 0
+}

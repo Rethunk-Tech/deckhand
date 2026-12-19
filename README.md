@@ -11,20 +11,25 @@
 
 Report and apply updates for the host's developer tools across package managers. Package `deckhand`, module `github.com/Rethunk-Tech/deckhand`.
 
-<!-- scaffold: one short paragraph on what the package guarantees and why it exists, in plain
-words. -->
+`deckhand` tells you which developer tools on this host have a newer release and, when asked,
+updates them. The report is read-only and exits 1 when an update would change something; nothing
+updates on its own. A hold file pins or skips a tool, and a major bump needs an explicit flag.
 
 ## Quick start
 
 ```bash
-go get github.com/Rethunk-Tech/deckhand
+go install github.com/Rethunk-Tech/deckhand/cmd/deckhand@latest
 ```
 
 A worked example and the contracts: [HUMANS.md](HUMANS.md).
 
 ## Features
 
-<!-- scaffold: 3 to 6 bullets, each a capability a caller can rely on. No roadmap. -->
+- One report across the Go, local-clone, cargo, uv and bun managers, as text or `--json`.
+- Exit codes: 0 nothing actionable, 1 an update is available, 2 usage error or no manager answered, 3 runtime error.
+- Never downgrades: an install newer than the latest release is reported `ahead` and left alone.
+- A major bump (the first non-zero version component) is listed apart from ordinary updates.
+- `deckhand hold` caps a tool at a version or skips it, with an optional expiry date.
 
 ## Documentation
 

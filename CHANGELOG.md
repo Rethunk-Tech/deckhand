@@ -6,4 +6,10 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Read-only report across the Go, local-clone, cargo, uv and bun managers, as text or `--json`, with exit codes 0 to 3.
+- `deckhand hold` pins a tool below a version or skips it, with an expiry date.
+- `tools.toml` and `tools.d/*.toml` describe third-party tools no manager covers.
+
 [Unreleased]: https://github.com/Rethunk-Tech/deckhand/commits/main

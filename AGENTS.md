@@ -1,7 +1,8 @@
 # AGENTS.md
 
-<!-- scaffold: two or three sentences: what package `deckhand` does, who imports it, and what it never
-imports (no consumer package). -->
+`deckhand` reports which developer tools on the host have a newer release (read-only) and holds
+tools back. It is a command, not a library: nothing imports it. It never imports a consumer (bosun
+reads its `--json`).
 
 ## Gate
 
@@ -10,9 +11,27 @@ cannot resolve that check from PATH.
 
 ## Shape
 
-<!-- scaffold: the invariants a change must keep, each with its reason: what stays unexported and
-why, which function is the single path for what, which bound is policy and which is not. -->
+- Each manager is one package behind `manager.Manager`; no manager imports another. Shared logic
+  lives in `gitclone`, `sh`, `web` and `manager`.
+- `registry.All` is the only list and its order is the claim order: a `(bin, path)` is claimed by the
+  first manager that lists it, so the clone manager sees a binary before `go` or `uv` does.
+- A manager that judges outdatedness itself (git ancestry) returns `Release.Decided`; the report
+  never orders its versions. Registry managers are ordered by `go-semverish`, or PEP 440 for uv.
+- The report never writes outside `~/.cache/deckhand`; `hold` is the only writer of `holds.toml`.
+- Nothing runs a binary except a clone-owned ELF with `--version`: unresearched tools are never executed.
+- Prereleases are dropped from every registry lookup unless the installed version is one.
+- A 4xx lookup is that row's problem; any other failure marks the manager `latest_error`.
 
 ## Files
 
-<!-- scaffold: a `| File | Holds |` table, one row per non-test Go file. -->
+| File | Holds |
+| --- | --- |
+| `cmd/deckhand/main.go` | Verbs, exit codes, the top-level recover |
+| `internal/manager` | The `Manager` interface, version ceiling and pick helpers |
+| `internal/registry` | The manager list in claim order |
+| `internal/report` | Claims, filters, buckets, text and JSON output |
+| `internal/hold` | `holds.toml` read, write, expiry |
+| `internal/tools` | `tools.toml` and `tools.d` loading |
+| `internal/gitclone` | Fleet clone lookup and git queries |
+| `internal/sh`, `internal/web` | Command execution; capped HTTP |
+| `internal/managers/{clone,gomgr,cargo,uv,bun}` | One manager each, Update included |

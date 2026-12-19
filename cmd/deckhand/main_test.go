@@ -1,0 +1,54 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"testing"
+)
+
+func TestHoldVerbAndExitCodes(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	var out, errb bytes.Buffer
+	run := func(args ...string) int {
+		out.Reset()
+		errb.Reset()
+		return run(t.Context(), args, &out, &errb)
+	}
+	if c := run("hold", "uv:ruff", "0.17.8", "--reason", "x"); c != 0 {
+		t.Fatalf("hold = %d %s", c, errb.String())
+	}
+	if c := run("hold", "clone:canon", "1.0.0"); c != 2 {
+		t.Errorf("a version hold on clone exits 2, got %d", c)
+	}
+	if c := run("hold", "clone:canon", "--skip"); c != 0 {
+		t.Errorf("skip hold on clone = %d %s", c, errb.String())
+	}
+	if c := run("hold", "--rm", "uv:ruff"); c != 0 {
+		t.Errorf("rm = %d %s", c, errb.String())
+	}
+	if c := run("hold", "--rm", "uv:ruff"); c != 2 {
+		t.Errorf("removing a missing hold exits 2, got %d", c)
+	}
+	if c := run("--bogus"); c != 2 {
+		t.Errorf("unknown flag exits %d", c)
+	}
+	if c := run("no-such-tool-anywhere"); c != 2 {
+		t.Errorf("unknown tool exits %d: %s", c, errb.String())
+	}
+	if testing.Short() {
+		return
+	}
+	c := run("--json")
+	if c != 0 && c != 1 {
+		t.Fatalf("report exits %d: %s", c, errb.String())
+	}
+	var rep map[string]json.RawMessage
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"actionable", "major", "info", "current", "managers", "degraded"} {
+		if _, ok := rep[k]; !ok {
+			t.Errorf("JSON lacks %q", k)
+		}
+	}
+}

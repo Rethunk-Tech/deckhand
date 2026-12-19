@@ -80,7 +80,7 @@ func (m *Manager) Scan(claimed map[string]bool, fence manager.Fence) []manager.P
 			}
 			pkgs = append(pkgs, manager.Pkg{
 				Name: e.Name(), Bins: []string{e.Name()}, Paths: map[string]string{e.Name(): path},
-				Flags: []string{"unowned"}, Note: path,
+				Version: "unknown", Flags: []string{"unowned", "unresearched"}, Note: path,
 			})
 		}
 	}

@@ -126,3 +126,50 @@ func TestBlockedByDependency(t *testing.T) {
 		t.Errorf("Held names the hold before any filter: %v", rep.Held)
 	}
 }
+
+func TestInfoRowsForUnorderableAndFailedLookups(t *testing.T) {
+	t.Parallel()
+	m := table{id: "t", all: []string{"0.4.22+2"}, pkgs: []manager.Pkg{pkg("build", "0.4.22+1"), pkg("down", "1.0.0")},
+		fail: map[string]error{"down": errors.New("404")}}
+	rep := collect(t, m, hold.File{})
+	if len(rep.Info) != 2 || len(rep.Actionable) != 0 || len(rep.Current) != 0 {
+		t.Errorf("+build and a failed lookup are info: %+v", rep)
+	}
+}
+
+func TestMajorOnlySurvivesAFilterAndDependenciesStayResolved(t *testing.T) {
+	t.Parallel()
+	app := pkg("app", "1.0.0")
+	app.Meta = map[string]string{"deps": "dep"}
+	m := table{id: "t", all: []string{"1.0.0", "2.0.0"}, pkgs: []manager.Pkg{app, pkg("dep", "1.0.0")}}
+	rep := collect(t, m, hold.File{}, "t:app")
+	if !slices.Contains(rep.MajorOnly["t"], "dep") || len(rep.Info) != 1 || rep.Info[0].Note != "blocked by major on dep" {
+		t.Errorf("MajorOnly = %v, info = %+v", rep.MajorOnly, rep.Info)
+	}
+}
+
+func TestOnlyUnownedAnsweringIsNoManager(t *testing.T) {
+	t.Parallel()
+	_, err := report.Collect(t.Context(), report.Options{Managers: []manager.Manager{table{id: "unowned"}}})
+	if !errors.Is(err, report.ErrNoManager) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestDuplicateNamesTheFirstOnPathAndMarksTheOther(t *testing.T) {
+	t.Setenv("PATH", "/a:/b")
+	mk := func(id, dir string) table {
+		p := pkg("claude", "1.0.0")
+		p.Paths = map[string]string{"claude": dir + "/claude"}
+		return table{id: id, all: []string{"1.0.0"}, pkgs: []manager.Pkg{p}}
+	}
+	rep, err := report.Collect(t.Context(), report.Options{Managers: []manager.Manager{mk("x", "/b"), mk("y", "/a")}, Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rep.Current {
+		if r.Note != "y:claude is first on PATH" || !slices.Contains(r.Flags, "duplicate") || r.Later != (r.Manager == "x") {
+			t.Errorf("%s: %+v", r.Key, r)
+		}
+	}
+}

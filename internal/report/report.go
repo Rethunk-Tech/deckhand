@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -33,7 +34,9 @@ type Row struct {
 	Bins        []string `json:"bins,omitempty"`
 	Flags       []string `json:"flags,omitempty"`
 	Note        string   `json:"note,omitempty"`
-	pkg         manager.Pkg
+	// Later marks the side of a duplicate that is later on PATH: apply leaves it alone.
+	Later bool `json:"-"`
+	pkg   manager.Pkg
 }
 
 // ManagerStatus records how one detected manager fared.
@@ -55,10 +58,13 @@ type Report struct {
 	// Held maps a manager id to the tools its unexpired holds name, before any filter: apply pins
 	// them in a manager that can, so a named upgrade cannot move a held dependency.
 	Held map[string][]string `json:"-"`
+	// MajorOnly maps a manager id to the tools whose only update is a major one, before any
+	// filter: apply pins them so a named upgrade cannot pull them across a major.
+	MajorOnly map[string][]string `json:"-"`
 }
 
 // infoFlags always send a row to info.
-var infoFlags = []string{"ghost", "service", "branch-build", "self", "untracked", "unresearched", "unowned", "pinned", "system", "nightly", "blocked"}
+var infoFlags = []string{"ghost", "service", "branch-build", "self", "untracked", "unresearched", "unowned", "pinned", "system", "nightly", "blocked", "lookup-failed"}
 
 // Options configure Collect.
 type Options struct {
@@ -139,14 +145,16 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 		}
 	}
 	var rows []Row
-	answered := 0
+	answered := 0 // real managers only: the unowned scanner always answers
 	for _, l := range lists {
 		st := ManagerStatus{ID: l.m.ID()}
 		if l.err != nil {
 			st.Error = l.err.Error()
 			rep.Degraded = true
 		} else {
-			answered++
+			if l.m.ID() != "unowned" {
+				answered++
+			}
 			if sc, ok := l.m.(manager.Scanner); ok {
 				l.pkgs = sc.Scan(claimed, fence)
 			}
@@ -161,11 +169,18 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 	}
 	rows = addLookups(ctx, rows, o)
 	rep.Held = heldTools(rows, o)
-	rows, err := filter(rows, o.Filters, rep.Managers)
+	for _, r := range rows {
+		if r.pkg.Meta["degraded"] != "" {
+			rep.Degraded = true
+		}
+	}
+	selected, err := filter(rows, o.Filters, rep.Managers)
 	if err != nil {
 		return rep, err
 	}
-	markDuplicates(rows)
+	// A named row is judged against its dependencies, so those are resolved too even when filtered out.
+	rows = withDeps(selected, rows)
+	markDuplicates(rows[:len(selected)], os.Getenv("PATH"))
 
 	byID := map[string]manager.Manager{}
 	for _, m := range o.Managers {
@@ -188,11 +203,40 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 		}
 	}
 	annotateBlocked(rows, o.Major)
-	rep.Actionable, rep.Major, rep.Info, rep.Current = []Row{}, []Row{}, []Row{}, []Row{}
+	rep.MajorOnly = map[string][]string{}
 	for _, r := range rows {
+		if r.Target == "" && r.MajorTarget != "" {
+			rep.MajorOnly[r.Manager] = append(rep.MajorOnly[r.Manager], r.Tool)
+		}
+	}
+	rep.Actionable, rep.Major, rep.Info, rep.Current = []Row{}, []Row{}, []Row{}, []Row{}
+	for _, r := range rows[:len(selected)] {
 		bucket(&rep, r)
 	}
 	return rep, nil
+}
+
+// withDeps returns selected followed by every row of all it depends on, transitively.
+func withDeps(selected, all []Row) []Row {
+	out := slices.Clone(selected)
+	have := map[string]bool{}
+	for _, r := range out {
+		have[r.Key] = true
+	}
+	byKey := map[string]Row{}
+	for _, r := range all {
+		byKey[r.Key] = r
+	}
+	for i := 0; i < len(out); i++ {
+		for dep := range strings.SplitSeq(out[i].pkg.Meta["deps"], ",") {
+			k := out[i].Manager + ":" + dep
+			if d, ok := byKey[k]; dep != "" && ok && !have[k] {
+				have[k] = true
+				out = append(out, d)
+			}
+		}
+	}
+	return out
 }
 
 // Pkg is the manager's own record of the row, which its Update takes.
@@ -321,7 +365,10 @@ func filter(rows []Row, filters []string, ms []ManagerStatus) ([]Row, error) {
 		}
 		if !hit {
 			for _, s := range ms {
-				if s.Error != "" && (mgr == "" || mgr == s.ID) {
+				switch {
+				case s.Error != "" && mgr == s.ID:
+					return nil, fmt.Errorf("manager %s failed (%s)", s.ID, s.Error)
+				case s.Error != "" && mgr == "":
 					return nil, fmt.Errorf("unknown: manager %s failed (%s): %w", s.ID, s.Error, ErrNoTool)
 				}
 			}
@@ -331,8 +378,16 @@ func filter(rows []Row, filters []string, ms []ManagerStatus) ([]Row, error) {
 	return out, nil
 }
 
-// markDuplicates flags rows from two managers sharing a bin name at different paths.
-func markDuplicates(rows []Row) {
+// markDuplicates flags rows from two managers sharing a bin name at different paths, names the
+// one first on PATH in each note, and marks the other as Later.
+func markDuplicates(rows []Row, path string) {
+	dirs := filepath.SplitList(path)
+	order := func(p string) int {
+		if i := slices.Index(dirs, filepath.Dir(p)); i >= 0 {
+			return i
+		}
+		return len(dirs)
+	}
 	type owner struct {
 		row  int
 		path string
@@ -342,10 +397,14 @@ func markDuplicates(rows []Row) {
 		for _, b := range r.Bins {
 			p := r.pkg.Paths[b]
 			if o, ok := seen[b]; ok && o.path != p && p != "" && rows[o.row].Manager != r.Manager {
+				first, later := o.row, i
+				if order(p) < order(o.path) {
+					first, later = i, o.row
+				}
+				rows[later].Later = true
 				for _, j := range []int{o.row, i} {
-					if !slices.Contains(rows[j].Flags, "duplicate") {
-						rows[j].Flags = append(rows[j].Flags, "duplicate")
-					}
+					addFlag(&rows[j], "duplicate")
+					rows[j].Note = joinNote(rows[j].Note, rows[first].Key+" is first on PATH")
 				}
 				continue
 			}
@@ -375,12 +434,10 @@ func resolve(ctx context.Context, m manager.Manager, r *Row, o Options) error {
 		return nil
 	}
 	ord := newOrdering(m)
+	_, semver := ord.Orderer.(manager.Semver)
 	ceil, ok := ord.Ceiling(r.Installed)
-	if r.Installed == "" || !ok {
-		r.Installed = cond(r.Installed == "", Unknown, r.Installed)
-		r.Note = joinNote(r.Note, "version not orderable")
-		addFlag(r, "unorderable")
-		return nil
+	if r.Installed == "" || !ok || (semver && strings.Contains(r.Installed, "+")) {
+		return unorderable(r)
 	}
 	capMax := ""
 	if held {
@@ -399,7 +456,11 @@ func resolve(ctx context.Context, m manager.Manager, r *Row, o Options) error {
 	rel, err := m.Latest(ctx, r.pkg, ceil)
 	if err != nil {
 		r.Note = joinNote(r.Note, "latest lookup failed: "+err.Error())
+		addFlag(r, "lookup-failed")
 		return err
+	}
+	if semver && !rel.Decided && strings.Contains(rel.Overall, "+") {
+		return unorderable(r)
 	}
 	r.Flags = append(r.Flags, rel.Flags...)
 	r.Note = joinNote(r.Note, rel.Note)
@@ -414,6 +475,14 @@ func resolve(ctx context.Context, m manager.Manager, r *Row, o Options) error {
 		return nil
 	}
 	return targets(ctx, m, r, ord, rel, ceil, capMax)
+}
+
+// unorderable puts a row whose version pair cannot be ordered in info with an unknown version.
+func unorderable(r *Row) error {
+	r.Installed = cond(r.Installed == "", Unknown, r.Installed)
+	r.Note = joinNote(r.Note, "version not orderable")
+	addFlag(r, "unorderable")
+	return nil
 }
 
 // ghosted reports whether a bin the manager lists is gone from disk.

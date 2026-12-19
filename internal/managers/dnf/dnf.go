@@ -42,6 +42,9 @@ func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 		return nil, fmt.Errorf("dnf check-update: %w", err)
 	}
 	pkgs := Parse(out)
+	if n := len(pkgs); n > 0 && pkgs[n-1].Meta["all_failed"] != "" {
+		return nil, fmt.Errorf("dnf check-update: every repo failed: %s", pkgs[n-1].Note)
+	}
 	if len(pkgs) > 0 {
 		fillInstalled(ctx, pkgs)
 	}
@@ -54,6 +57,7 @@ func Parse(out string) []manager.Pkg {
 	var pkgs []manager.Pkg
 	var warns []string
 	repo := ""
+	repos, failed := map[string]bool{}, map[string]bool{}
 	for line := range strings.Lines(out) {
 		line = strings.TrimRight(line, "\n")
 		switch m := pkgRE.FindStringSubmatch(line); {
@@ -63,15 +67,21 @@ func Parse(out string) []manager.Pkg {
 				Note: "-> " + m[3] + ": sudo dnf upgrade " + m[1],
 			})
 		case strings.Contains(line, "verification error"):
+			failed[repo] = true
 			warns = append(warns, fmt.Sprintf("repo %q: %s", repo, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), ">>>"))))
 		default:
 			if pm := progressRE.FindStringSubmatch(line); pm != nil {
 				repo = pm[1]
+				repos[repo] = true
 			}
 		}
 	}
 	if len(warns) > 0 {
-		pkgs = append(pkgs, manager.Pkg{Name: "dnf", Flags: []string{"system"}, Note: strings.Join(warns, "; "), Meta: map[string]string{}})
+		meta := map[string]string{"degraded": "1"}
+		if len(failed) >= len(repos) {
+			meta["all_failed"] = "1"
+		}
+		pkgs = append(pkgs, manager.Pkg{Name: "dnf", Flags: []string{"system"}, Note: strings.Join(warns, "; "), Meta: meta})
 	}
 	return pkgs
 }

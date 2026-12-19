@@ -4,6 +4,7 @@ package brew
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -84,6 +85,28 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 		return nil, fmt.Errorf("brew outdated: %w", err)
 	}
 	return m.Build([]byte(info), []byte(out))
+}
+
+// InstalledVersion reads one formula's installed version, dependency-only or not.
+func (*Manager) InstalledVersion(ctx context.Context, name string) (string, error) {
+	out, err := sh.Run(ctx, "", Env, "brew", "info", "--json=v2", name)
+	if err != nil {
+		return "", fmt.Errorf("brew info %s: %w", name, err)
+	}
+	return versionOf([]byte(out))
+}
+
+func versionOf(info []byte) (string, error) {
+	var doc struct {
+		Formulae []formula `json:"formulae"`
+	}
+	if err := json.Unmarshal(info, &doc); err != nil {
+		return "", fmt.Errorf("parse brew info: %w", err)
+	}
+	if len(doc.Formulae) == 0 || len(doc.Formulae[0].Installed) == 0 {
+		return "", errors.New("not installed")
+	}
+	return doc.Formulae[0].Installed[0].Version, nil
 }
 
 // Build joins brew info's formulae with brew outdated's verdicts.

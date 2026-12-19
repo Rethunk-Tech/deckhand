@@ -213,3 +213,9 @@ type Pinner interface {
 type Janitor interface {
 	Cleanup(ctx context.Context) error
 }
+
+// Versioner is implemented by a manager whose Installed omits some installed packages (brew lists
+// a dependency-only formula only while outdated): apply re-reads one package's version through it.
+type Versioner interface {
+	InstalledVersion(ctx context.Context, name string) (string, error)
+}

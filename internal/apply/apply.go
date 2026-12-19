@@ -51,6 +51,9 @@ var nightlyOK = []string{"nightly", "hold-expired", "duplicate"}
 func Select(rep report.Report, o Options) Plan {
 	var p Plan
 	for _, r := range rep.Actionable {
+		if r.Later {
+			continue
+		}
 		t := r.Target
 		if o.Major && r.MajorTarget != "" {
 			t = r.MajorTarget
@@ -113,8 +116,11 @@ func Prepare(ctx context.Context, ms []manager.Manager) error {
 func holdBack(rep report.Report, plan Plan, id string, o Options) []string {
 	var names []string
 	names = append(names, rep.Held[id]...)
-	for _, r := range slices.Concat(rep.Info, rep.Major) {
-		if r.Manager == id && (slices.Contains(r.Flags, "held") || (!o.Major && r.Target == "" && r.MajorTarget != "")) {
+	if !o.Major {
+		names = append(names, rep.MajorOnly[id]...)
+	}
+	for _, r := range rep.Info {
+		if r.Manager == id && slices.Contains(r.Flags, "held") {
 			names = append(names, r.Tool)
 		}
 	}
@@ -128,7 +134,7 @@ func holdBack(rep report.Report, plan Plan, id string, o Options) []string {
 // Run applies the plan's items one by one, printing a line each, and returns how many failed.
 // A failure does not stop the run. Brew-style pins are put back whatever happens.
 func Run(ctx context.Context, w io.Writer, byID map[string]manager.Manager, rep report.Report, plan Plan, o Options) (failed int) {
-	pinned := map[string]bool{}
+	pinned, noPin := map[string]bool{}, map[string]bool{}
 	for _, it := range plan.Todo {
 		id := it.Row.Manager
 		pn, ok := byID[id].(manager.Pinner)
@@ -136,9 +142,11 @@ func Run(ctx context.Context, w io.Writer, byID map[string]manager.Manager, rep 
 			continue
 		}
 		pinned[id] = true
-		if err := pn.Pin(ctx, holdBack(rep, plan, id, o)); err != nil {
-			fmt.Fprintf(w, "FAIL %s pins: %v\n", id, err)
+		pinErr := pn.Pin(ctx, holdBack(rep, plan, id, o))
+		if pinErr != nil {
+			fmt.Fprintf(w, "FAIL %s pins: %v\n", id, pinErr)
 			failed++
+			noPin[id] = true
 		}
 		defer func() {
 			if err := pn.Restore(context.WithoutCancel(ctx)); err != nil {
@@ -151,6 +159,11 @@ func Run(ctx context.Context, w io.Writer, byID map[string]manager.Manager, rep 
 		if ctx.Err() != nil {
 			fmt.Fprintln(w, "interrupted")
 			return failed + 1
+		}
+		if noPin[it.Row.Manager] {
+			fmt.Fprintf(w, "FAIL %s: not updated: its pins could not be set\n", it.Row.Key)
+			failed++
+			continue
 		}
 		if !applyOne(ctx, w, byID[it.Row.Manager], it) {
 			failed++
@@ -209,6 +222,13 @@ func indent(out string) string {
 // verify re-reads the installed version after an update. A row with a known version and a target
 // must have moved, and never down.
 func verify(ctx context.Context, m manager.Manager, it Item) (string, error) {
+	if v, ok := m.(manager.Versioner); ok {
+		after, err := v.InstalledVersion(ctx, it.Row.Tool)
+		if err != nil {
+			return "", fmt.Errorf("re-read installed: %w", err)
+		}
+		return CheckMove(m, it.Row.Installed, after, it.Target)
+	}
 	pkgs, err := m.Installed(ctx)
 	if err != nil {
 		return "", fmt.Errorf("re-read installed: %w", err)

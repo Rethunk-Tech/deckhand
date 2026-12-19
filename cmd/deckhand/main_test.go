@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"strings"
 	"testing"
 )
 
@@ -53,5 +55,12 @@ func TestHoldVerbAndExitCodes(t *testing.T) {
 		if _, ok := rep[k]; !ok {
 			t.Errorf("JSON lacks %q", k)
 		}
+	}
+}
+
+func TestVersionFlag(t *testing.T) {
+	var out strings.Builder
+	if c := run(t.Context(), []string{"--version"}, &out, io.Discard); c != 0 || !strings.HasPrefix(out.String(), "deckhand ") {
+		t.Errorf("--version: code %d, out %q", c, out.String())
 	}
 }

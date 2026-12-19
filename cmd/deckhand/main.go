@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -58,6 +59,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) (code int
 }
 
 func dispatch(ctx context.Context, args []string, stdout io.Writer) (int, error) {
+	if len(args) == 1 && args[0] == "--version" {
+		fmt.Fprintln(stdout, versionLine())
+		return exitOK, nil
+	}
 	if len(args) > 0 && args[0] == "hold" {
 		return failure(runHold(args[1:]))
 	}
@@ -270,4 +275,20 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 		return exitFailed, nil
 	}
 	return exitOK, nil
+}
+
+// versionLine is "deckhand VERSION (SHA)" from the build's embedded VCS data.
+func versionLine() string {
+	version, sha := "devel", "unknown"
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		if v := bi.Main.Version; v != "" && v != "(devel)" {
+			version = v
+		}
+		for _, s := range bi.Settings {
+			if s.Key == "vcs.revision" && len(s.Value) >= 7 {
+				sha = s.Value[:7]
+			}
+		}
+	}
+	return "deckhand " + version + " (" + sha + ")"
 }

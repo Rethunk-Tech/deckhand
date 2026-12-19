@@ -1,6 +1,7 @@
 package hold_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -41,4 +42,28 @@ func TestLoadMissingIsEmpty(t *testing.T) {
 	if f, err := hold.Load(filepath.Join(t.TempDir(), "none.toml")); err != nil || len(f.Holds) != 0 {
 		t.Errorf("missing file: %+v, %v", f, err)
 	}
+}
+
+func FuzzLoad(f *testing.F) {
+	for _, seed := range []string{
+		"[[hold]]\ntool = \"ruff\"\nmax = \"0.17.8\"\nuntil = \"2026-01-01\"\n",
+		"[[hold]]\ntool = \"x\"\nskip = true\nmanager = \"uv\"\n",
+		"", "[[hold]", "unknown = 1\n",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, doc string) {
+		path := filepath.Join(t.TempDir(), "holds.toml")
+		if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := hold.Load(path)
+		if err != nil {
+			return
+		}
+		got.Find("uv", "ruff")
+		if err := hold.Save(filepath.Join(t.TempDir(), "out.toml"), got); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

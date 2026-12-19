@@ -74,3 +74,20 @@ func TestLoadAppImages(t *testing.T) {
 		t.Error("an entry without releases must fail")
 	}
 }
+
+func FuzzLoad(f *testing.F) {
+	for _, seed := range []string{
+		"[tool.a]\nversion = [\"a\", \"--version\"]\nbins = [\"a\"]\n",
+		"[tool.a]\nversion = [\"a\"]\n[tool.a.self_update]\nfile = \"f\"\nkey = \"k\"\n",
+		"[appimage.x]\nreleases = \"o/r\"\n",
+		"", "[tool", "[tool.a]\n",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, doc string) {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "tools.toml"), doc)
+		_, _ = tools.Load(dir)
+		_, _ = tools.LoadAppImages(dir)
+	})
+}

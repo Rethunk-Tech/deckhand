@@ -175,3 +175,21 @@ func TestDuplicateNamesTheFirstOnPathAndMarksTheOther(t *testing.T) {
 		}
 	}
 }
+
+func TestInfoLatestShowsLatestWithoutTarget(t *testing.T) {
+	t.Parallel()
+	p := pkg("s", "1.0")
+	p.Flags = []string{"system"}
+	p.Meta = map[string]string{"info_latest": "1"}
+	q := pkg("plain", "1.0")
+	q.Flags = []string{"system"}
+	rep := collect(t, table{id: "t", all: []string{"1.0", "2.0"}, pkgs: []manager.Pkg{p, q}}, hold.File{})
+	if len(rep.Info) != 2 || len(rep.Actionable) != 0 {
+		t.Fatalf("rep = %+v", rep)
+	}
+	for _, r := range rep.Info {
+		if (r.Tool == "s") != (r.Latest == "2.0") || r.Target != "" {
+			t.Errorf("row = %+v", r)
+		}
+	}
+}

@@ -436,6 +436,12 @@ func resolve(ctx context.Context, m manager.Manager, r *Row, o Options) error {
 		return nil
 	}
 	if hasInfoFlag(r.Flags) {
+		// An info row the manager marks info_latest still shows its latest; it never gets a target.
+		if r.pkg.Meta["info_latest"] != "" {
+			if rel, err := m.Latest(ctx, r.pkg, ""); err == nil && rel.Overall != "" {
+				r.Latest = rel.Overall
+			}
+		}
 		return nil
 	}
 	ord := newOrdering(m)

@@ -89,6 +89,7 @@ func (m *Manager) Build(list string, checks map[string]verdict) []manager.Pkg {
 		p := manager.Pkg{Name: strings.TrimSuffix(full, hostSuffix), Meta: map[string]string{"toolchain": full}}
 		if strings.HasPrefix(full, "nightly") {
 			p.Flags = append(p.Flags, "nightly")
+			p.Meta["info_latest"] = "1"
 		}
 		if v, ok := checks[full]; ok {
 			p.Version = v.version

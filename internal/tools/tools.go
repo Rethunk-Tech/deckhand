@@ -14,7 +14,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-// SelfUpdate names a JSON file and key whose truthy value means the tool updates itself.
+// SelfUpdate names a JSON or TOML file and a (dotted) key whose truthy value means the tool updates itself.
 type SelfUpdate struct {
 	File string `toml:"file"`
 	Key  string `toml:"key"`
@@ -26,6 +26,9 @@ type Tool struct {
 	Update     []string    `toml:"update"`
 	Latest     []string    `toml:"latest"`
 	SelfUpdate *SelfUpdate `toml:"self_update"`
+	// Bins names the PATH binaries the entry owns when the version command is not the tool
+	// itself (a `sh -c` that normalises its output); empty means Version[0].
+	Bins []string `toml:"bins"`
 }
 
 type file struct {

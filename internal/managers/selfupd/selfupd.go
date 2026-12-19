@@ -10,9 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	semverish "github.com/Rethunk-Tech/go-semverish"
+	"github.com/pelletier/go-toml/v2"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
@@ -27,6 +29,9 @@ type Manager struct {
 	dir  string
 	home string
 }
+
+// NewAt returns the manager reading dir, with home for ~ in self_update files.
+func NewAt(dir, home string) *Manager { return &Manager{dir: dir, home: home} }
 
 // New returns the manager reading the user's deckhand config dir.
 func New() *Manager {
@@ -68,10 +73,23 @@ func SelfUpdateOn(su *tools.SelfUpdate, home string) string {
 		return "unknown"
 	}
 	var doc map[string]any
-	if json.Unmarshal(b, &doc) != nil {
+	unmarshal := json.Unmarshal
+	if filepath.Ext(su.File) == ".toml" {
+		unmarshal = toml.Unmarshal
+	}
+	if unmarshal(b, &doc) != nil {
 		return "unknown"
 	}
-	switch v := doc[su.Key].(type) {
+	// A dotted key walks nested tables, e.g. upgrade.auto_install.
+	var v any = doc
+	for k := range strings.SplitSeq(su.Key, ".") {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return "unknown"
+		}
+		v = m[k]
+	}
+	switch v := v.(type) {
 	case bool:
 		if v {
 			return "on"
@@ -80,6 +98,15 @@ func SelfUpdateOn(su *tools.SelfUpdate, home string) string {
 	default:
 		return "unknown"
 	}
+}
+
+func anyOnPath(bins []string) bool {
+	for _, b := range bins {
+		if _, err := exec.LookPath(b); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // Installed runs each present tool's version command, and never any other: a binary with no
@@ -92,7 +119,7 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	var pkgs []manager.Pkg
 	for name, tool := range t {
 		path, err := exec.LookPath(tool.Version[0])
-		if err != nil {
+		if err != nil || len(tool.Bins) > 0 && !anyOnPath(tool.Bins) {
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, cmdTimeout)
@@ -101,10 +128,18 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s version: %w", name, err)
 		}
-		base := filepath.Base(path)
+		bins, paths := []string{filepath.Base(path)}, map[string]string{filepath.Base(path): path}
+		if len(tool.Bins) > 0 {
+			bins, paths = nil, map[string]string{}
+			for _, b := range tool.Bins {
+				if bp, err := exec.LookPath(b); err == nil {
+					bins, paths[b] = append(bins, b), bp
+				}
+			}
+		}
 		state := SelfUpdateOn(tool.SelfUpdate, m.home)
 		p := manager.Pkg{
-			Name: name, Version: Version(out), Bins: []string{base}, Paths: map[string]string{base: path},
+			Name: name, Version: Version(out), Bins: bins, Paths: paths,
 			Meta: map[string]string{"self_update": state},
 			Note: "self-update: " + state,
 		}

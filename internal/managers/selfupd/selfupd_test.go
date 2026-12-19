@@ -1,6 +1,8 @@
 package selfupd_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/managers/selfupd"
@@ -18,5 +20,34 @@ func TestJudgeAndSelfUpdateSwitch(t *testing.T) {
 	}
 	if got := selfupd.SelfUpdateOn(&tools.SelfUpdate{File: "/nonexistent.json", Key: "k"}, "/"); got != "unknown" {
 		t.Errorf("SelfUpdateOn = %s", got)
+	}
+}
+
+func TestSelfUpdateOnNestedTOML(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "tui.toml")
+	if err := os.WriteFile(f, []byte("[upgrade]\nauto_install = false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := selfupd.SelfUpdateOn(&tools.SelfUpdate{File: f, Key: "upgrade.auto_install"}, "/"); got != "off" {
+		t.Errorf("SelfUpdateOn = %s, want off", got)
+	}
+}
+
+func TestInstalledBinsClaimsNamedBinaries(t *testing.T) {
+	dir, bin := t.TempDir(), t.TempDir()
+	for _, b := range []string{"fx", "fy"} {
+		if err := os.WriteFile(filepath.Join(bin, b), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	cfg := "[tool.fx]\nbins = [\"fx\", \"fy\", \"absent\"]\nversion = [\"sh\", \"-c\", \"echo 1.2.3\"]\n" +
+		"[tool.gone]\nbins = [\"absent\"]\nversion = [\"sh\", \"-c\", \"echo 1.0\"]\n"
+	if err := os.WriteFile(filepath.Join(dir, "tools.toml"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pkgs, err := selfupd.NewAt(dir, "/").Installed(t.Context())
+	if err != nil || len(pkgs) != 1 || pkgs[0].Version != "1.2.3" || len(pkgs[0].Bins) != 2 || pkgs[0].Paths["fy"] != filepath.Join(bin, "fy") {
+		t.Fatalf("Installed = %+v, %v", pkgs, err)
 	}
 }

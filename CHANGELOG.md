@@ -7,6 +7,7 @@ Notable changes to `deckhand`. The format follows
 ## [Unreleased]
 
 ### Added
+- tools.toml `bins` names the binaries an entry owns when its version command is a `sh -c`; `self_update` reads TOML files and dotted keys.
 
 - npm and bun registry lookups resolve a scope's registry from the user and prefix npmrc and send its `_authToken` (or `gh auth token` for GitHub Packages) as a Bearer token.
 - The unowned scan leaves out `#!` scripts and binaries resolving into Cursor's or LM Studio's install trees.
@@ -19,6 +20,7 @@ Notable changes to `deckhand`. The format follows
 - `.deckhand.toml` at a clone's root, read from the built branch, overrides the version command, recipe, generate step and prefix variable.
 
 ### Fixed
+- GitHub Packages lookups use the gh keyring login before a narrower `GITHUB_TOKEN`.
 
 - brew `_N` revisions are ordered in holds, major detection and tap compares; a dependency upgraded by apply no longer reports FAIL.
 - `deckhand hold TOOL VERSION` on an unqualified skip-only tool exits 2; SIGTERM stops apply like SIGINT; a failed brew pin skips that manager's updates.
@@ -28,5 +30,6 @@ Notable changes to `deckhand`. The format follows
 [Unreleased]: https://github.com/Rethunk-Tech/deckhand/commits/main
 
 ### Fixed
+- GitHub Packages lookups use the gh keyring login before a narrower `GITHUB_TOKEN`.
 
 - Clone builds pass the clone path as `SRC_HOME`, `GOBIN` only for Go repos and `PREFIX` only for others, keep a uv tool's python and extras on reinstall, check a non-Go staged binary reports the new commit, and read a dirty build of an older commit as outdated.

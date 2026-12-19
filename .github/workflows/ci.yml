@@ -1,0 +1,66 @@
+name: CI
+
+# The gate on every pull request and every push to main. There is no release workflow: this is a
+# library, and a release is a git tag that consumers require by version.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push makes the older run's verdict worthless, so it cancels that run rather than racing it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # The same `gate` a contributor runs. A check that exists only in this file does not run locally.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: Rethunk-Tech/gh-actions/setup-go@87cc6c4b486ae89f253f44bc5fa028e21ceaaf35 # v1.38
+        with:
+          go-version-file: go.mod
+          run-govulncheck: "true"
+          run-gorelease: "true"
+
+      # Without this cache every pass re-checks every package. The key takes only the inputs
+      # that touch every package, and the prefix restore-key keeps a changed key from starting cold.
+      - name: Cache golangci-lint analysis
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-lint-${{ runner.os }}-${{ hashFiles('go.sum', '.golangci.yml') }}
+          restore-keys: golangci-lint-${{ runner.os }}-
+
+      # Pinned rather than floating: a gate release that changes detection must not change this
+      # repository's verdict without a commit here.
+      - name: Install gate
+        run: go install github.com/Rethunk-Tech/rethunk-gate-cli/cmd/gate@v0.12.0
+
+      - name: Gate
+        run: gate --timeout 15m
+
+  all-checks:
+    # One required check for branch protection to point at. Without it, a matrix leg that never ran reads as "not failing" rather than "not run".
+    if: always()
+    needs: [gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if any check did not succeed
+        run: |
+          if [ "${{ needs.gate.result }}" != "success" ]; then
+            echo "gate=${{ needs.gate.result }}"
+            exit 1
+          fi
+          echo "all checks passed"

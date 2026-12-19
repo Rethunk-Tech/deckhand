@@ -33,3 +33,14 @@ func TestInstalledAndLatestAgainstRealFlatpak(t *testing.T) {
 		t.Errorf("Latest = %+v, %v", rel, err)
 	}
 }
+
+func TestOCIRemoteAndInfoDate(t *testing.T) {
+	t.Parallel()
+	urls := "fedora\toci+https://registry.fedoraproject.org\nflathub\thttps://dl.flathub.org/repo/\n"
+	if !flatpak.OCIRemote(urls, "fedora") || flatpak.OCIRemote(urls, "flathub") {
+		t.Error("OCIRemote must match only oci+ remotes")
+	}
+	if d := flatpak.InfoDate("  Commit: abc\n    Date: 2026-11-03 00:03:49 +0000\n"); d != "2026-11-03 00:03:49 +0000" {
+		t.Errorf("InfoDate = %q", d)
+	}
+}

@@ -29,10 +29,10 @@ func (*Manager) Detect() bool { _, err := exec.LookPath("flatpak"); return err =
 // Prefixes lists no tree: flatpak ships no PATH binaries.
 func (*Manager) Prefixes() []string { return nil }
 
-// Installed parses `flatpak list --columns=ref,installation,active`; a row is keyed INSTALLATION/REF
+// Installed parses `flatpak list --columns=ref,installation,active,origin`; a row is keyed INSTALLATION/REF
 // and carries the active commit as its version, since runtimes often carry none.
 func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
-	out, err := sh.Run(ctx, "", nil, "flatpak", "list", "--columns=ref,installation,active")
+	out, err := sh.Run(ctx, "", nil, "flatpak", "list", "--columns=ref,installation,active,origin")
 	if err != nil {
 		return nil, fmt.Errorf("flatpak list: %w", err)
 	}
@@ -51,6 +51,9 @@ func Parse(out string) []manager.Pkg {
 			Name: f[1] + "/" + f[0], Version: f[2],
 			Meta: map[string]string{"ref": f[0], "installation": f[1]},
 		})
+		if len(f) > 3 {
+			pkgs[len(pkgs)-1].Meta["origin"] = f[3]
+		}
 	}
 	return pkgs
 }
@@ -76,6 +79,9 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.
 		}
 		// The listing prefixes the kind (app/ or runtime/); `flatpak list` does not.
 		if _, rest, ok := strings.Cut(ref, "/"); ok && rest == p.Meta["ref"] {
+			if commit != p.Version && m.sameBuildOCI(ctx, p, ref) {
+				break
+			}
 			return manager.Release{Decided: true, Outdated: commit != p.Version, Target: commit, Overall: commit}, nil
 		}
 	}
@@ -90,4 +96,45 @@ func (*Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, er
 		return out + "\nrun: sudo flatpak update --system -y " + ref, err
 	}
 	return out, err
+}
+
+// sameBuildOCI reports whether an oci+ remote's ref is the installed build: such remotes republish
+// the ref under a new commit id with the same Date, and `flatpak update` finds nothing to do.
+func (m *Manager) sameBuildOCI(ctx context.Context, p manager.Pkg, listedRef string) bool {
+	inst, origin := p.Meta["installation"], p.Meta["origin"]
+	if origin == "" {
+		return false
+	}
+	urls, err := sh.Run(ctx, "", nil, "flatpak", "remotes", "--"+inst, "--columns=name,url")
+	if err != nil || !OCIRemote(urls, origin) {
+		return false
+	}
+	remote, err1 := sh.Run(ctx, "", nil, "flatpak", "remote-info", "--"+inst, origin, listedRef)
+	local, err2 := sh.Run(ctx, "", nil, "flatpak", "info", "--"+inst, p.Meta["ref"])
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	d := InfoDate(remote)
+	return d != "" && d == InfoDate(local)
+}
+
+// OCIRemote reports whether the named remote in a `flatpak remotes --columns=name,url` listing is oci+.
+func OCIRemote(out, name string) bool {
+	for line := range strings.Lines(out) {
+		n, url, ok := strings.Cut(strings.TrimRight(line, "\n"), "\t")
+		if ok && n == name && strings.HasPrefix(url, "oci+") {
+			return true
+		}
+	}
+	return false
+}
+
+// InfoDate returns the Date field of `flatpak info` or `remote-info` output.
+func InfoDate(out string) string {
+	for line := range strings.Lines(out) {
+		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == "Date" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }

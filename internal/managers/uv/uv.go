@@ -78,6 +78,7 @@ var headRE = regexp.MustCompile(`^(\S+) v(\S+)(?: \[required:\s*(.*)\])?$`)
 // Parse reads the list: "name vX [required: SPEC]" then "- bin" lines.
 func (m *Manager) Parse(out string) []manager.Pkg {
 	recorded := m.recorded()
+	units := m.upgradeUnits()
 	var pkgs []manager.Pkg
 	for line := range strings.Lines(out) {
 		line = strings.TrimRight(line, "\n")
@@ -103,9 +104,49 @@ func (m *Manager) Parse(out string) []manager.Pkg {
 			p.Flags = append(p.Flags, "pinned")
 			p.Note = fmt.Sprintf("specifier %q not written by deckhand; reinstall: uv tool install -U %s", mm[3], p.Name)
 		}
+		if u := units[p.Name]; u != "" {
+			p.Flags = append(p.Flags, "self")
+			p.Note = u + " upgrades it"
+		}
 		pkgs = append(pkgs, p)
 	}
 	return pkgs
+}
+
+var upgradeRE = regexp.MustCompile(`(?m)^ExecStart=\S*uv\s+tool\s+upgrade\s+(\S+)\s*$`)
+
+// upgradeUnits maps each package that an enabled user service upgrades with `uv tool upgrade` to
+// that unit's name. A service counts when it is enabled itself or an enabled timer of the same name
+// triggers it.
+func (m *Manager) upgradeUnits() map[string]string {
+	dir := filepath.Join(m.home, ".config", "systemd", "user")
+	enabled := func(unit string) bool {
+		hits, _ := filepath.Glob(filepath.Join(dir, "*.wants", unit))
+		return len(hits) > 0
+	}
+	out := map[string]string{}
+	svcs, _ := filepath.Glob(filepath.Join(dir, "*.service"))
+	for _, svc := range svcs {
+		base := strings.TrimSuffix(filepath.Base(svc), ".service")
+		timer := base + ".timer"
+		unit := ""
+		switch {
+		case enabled(timer):
+			unit = timer
+		case enabled(base + ".service"):
+			unit = base + ".service"
+		default:
+			continue
+		}
+		b, err := os.ReadFile(svc) //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
+		if err != nil {
+			continue
+		}
+		for _, mm := range upgradeRE.FindAllStringSubmatch(string(b), -1) {
+			out[mm[1]] = unit
+		}
+	}
+	return out
 }
 
 func (m *Manager) recorded() map[string]string {

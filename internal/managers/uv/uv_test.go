@@ -1,7 +1,10 @@
 package uv_test
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/managers/uv"
@@ -56,5 +59,32 @@ func TestInstalledAndLatestAgainstRealUV(t *testing.T) {
 			t.Errorf("Latest(%s) = %+v, %v", p.Name, rel, err)
 		}
 		return
+	}
+}
+
+func TestParseFlagsPackagesAnEnabledUserUnitUpgrades(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".config", "systemd", "user")
+	if err := os.MkdirAll(filepath.Join(dir, "timers.target.wants"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	unit := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unit("a-upgrade.service", "[Service]\nExecStart=/home/u/.local/bin/uv tool upgrade a-ai\n")
+	unit("a-upgrade.timer", "[Timer]\nOnCalendar=daily\n")
+	unit("b-upgrade.service", "[Service]\nExecStart=uv tool upgrade b\n") // Never enabled.
+	if err := os.Symlink(filepath.Join(dir, "a-upgrade.timer"), filepath.Join(dir, "timers.target.wants", "a-upgrade.timer")); err != nil {
+		t.Fatal(err)
+	}
+	pkgs := uv.New().Parse("a-ai v1.0\n- a\nb v1.0\n- b\n")
+	if len(pkgs) != 2 || len(pkgs[0].Flags) != 1 || pkgs[0].Flags[0] != "self" || !strings.Contains(pkgs[0].Note, "a-upgrade.timer") {
+		t.Errorf("a-ai must be self via its timer: %+v", pkgs[0])
+	}
+	if len(pkgs[1].Flags) != 0 {
+		t.Errorf("a disabled unit must not flag: %+v", pkgs[1])
 	}
 }

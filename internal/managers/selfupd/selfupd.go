@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	semverish "github.com/Rethunk-Tech/go-semverish"
@@ -128,43 +131,69 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load tools: %w", err)
 	}
+	// Version commands run concurrently; results keep name order so claims stay stable.
+	names := slices.Sorted(maps.Keys(t))
+	type result struct {
+		p   manager.Pkg
+		ok  bool
+		err error
+	}
+	res := make([]result, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Go(func() {
+			p, ok, err := m.list(ctx, name, t[name])
+			res[i] = result{p, ok, err}
+		})
+	}
+	wg.Wait()
 	var pkgs []manager.Pkg
-	for name, tool := range t {
-		path, err := exec.LookPath(tool.Version[0])
-		if err != nil || len(tool.Bins) > 0 && !anyOnPath(tool.Bins) {
-			continue
+	for _, r := range res {
+		if r.err != nil {
+			return nil, r.err
 		}
-		cctx, cancel := context.WithTimeout(ctx, cmdTimeout)
-		out, err := sh.Run(cctx, "", nil, path, tool.Version[1:]...)
-		cancel()
-		if err != nil {
-			return nil, fmt.Errorf("%s version: %w", name, err)
+		if r.ok {
+			pkgs = append(pkgs, r.p)
 		}
-		bins, paths := []string{filepath.Base(path)}, map[string]string{filepath.Base(path): path}
-		if len(tool.Bins) > 0 {
-			bins, paths = nil, map[string]string{}
-			for _, b := range tool.Bins {
-				if bp, err := exec.LookPath(b); err == nil {
-					bins, paths[b] = append(bins, b), bp
-				}
-			}
-		}
-		state := SelfUpdateOn(tool.SelfUpdate, m.home)
-		p := manager.Pkg{
-			Name: name, Version: Version(out), Bins: bins, Paths: paths,
-			Meta: map[string]string{"self_update": state},
-			Note: "self-update: " + state,
-		}
-		if state == "on" {
-			p.Flags = append(p.Flags, "self")
-			if len(tool.Latest) > 0 {
-				// The tool updates itself, so no target; a declared latest command still shows how far behind it is.
-				p.Meta["info_latest"] = "1"
-			}
-		}
-		pkgs = append(pkgs, p)
 	}
 	return pkgs, nil
+}
+
+// list runs one tool's version command; ok is false when the tool is not installed.
+func (m *Manager) list(ctx context.Context, name string, tool tools.Tool) (manager.Pkg, bool, error) {
+	path, err := exec.LookPath(tool.Version[0])
+	if err != nil || len(tool.Bins) > 0 && !anyOnPath(tool.Bins) {
+		return manager.Pkg{}, false, nil
+	}
+	cctx, cancel := context.WithTimeout(ctx, cmdTimeout)
+	out, err := sh.Run(cctx, "", nil, path, tool.Version[1:]...)
+	cancel()
+	if err != nil {
+		return manager.Pkg{}, false, fmt.Errorf("%s version: %w", name, err)
+	}
+	bins, paths := []string{filepath.Base(path)}, map[string]string{filepath.Base(path): path}
+	if len(tool.Bins) > 0 {
+		bins, paths = nil, map[string]string{}
+		for _, b := range tool.Bins {
+			if bp, err := exec.LookPath(b); err == nil {
+				bins, paths[b] = append(bins, b), bp
+			}
+		}
+	}
+	state := SelfUpdateOn(tool.SelfUpdate, m.home)
+	p := manager.Pkg{
+		Name: name, Version: Version(out), Bins: bins, Paths: paths,
+		Meta: map[string]string{"self_update": state},
+		Note: "self-update: " + state,
+	}
+	if state == "on" {
+		p.Flags = append(p.Flags, "self")
+		if len(tool.Latest) > 0 {
+			// The tool updates itself, so no target; a declared latest command still shows how far behind it is.
+			p.Meta["info_latest"] = "1"
+		}
+	}
+	return p, true, nil
 }
 
 // Latest runs the entry's latest command, never when the tool updates itself (a check can apply

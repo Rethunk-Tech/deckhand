@@ -6,6 +6,10 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- golangci gosec settings follow canon; an unused `nolint:gosec` in the dnf manager is gone.
+
 ## [0.1.1] - 2026-12-19
 
 ### Added

@@ -51,3 +51,10 @@ func TestInstalledBinsClaimsNamedBinaries(t *testing.T) {
 		t.Fatalf("Installed = %+v, %v", pkgs, err)
 	}
 }
+
+func TestVersionIgnoresTerminalStyling(t *testing.T) {
+	t.Parallel()
+	if got := selfupd.Version("Already up to date \x1b[1m(\x1b[0mv1.\x1b[1m1.0\x1b[0m\x1b[1m)\x1b[0m"); got != "1.1.0" {
+		t.Errorf("Version = %q", got)
+	}
+}

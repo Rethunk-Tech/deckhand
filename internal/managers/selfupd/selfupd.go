@@ -54,9 +54,12 @@ func (*Manager) Prefixes() []string { return nil }
 
 var versionRE = regexp.MustCompile(`\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.]+)?`)
 
-// Version returns the last version-shaped token of out.
+var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]")
+
+// Version returns the last version-shaped token of out, after dropping terminal styling: a CLI
+// that bolds part of its version would otherwise split it.
 func Version(out string) string {
-	all := versionRE.FindAllString(out, -1)
+	all := versionRE.FindAllString(ansiRE.ReplaceAllString(out, ""), -1)
 	if len(all) == 0 {
 		return ""
 	}
@@ -145,6 +148,10 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 		}
 		if state == "on" {
 			p.Flags = append(p.Flags, "self")
+			if len(tool.Latest) > 0 {
+				// The tool updates itself, so no target; a declared latest command still shows how far behind it is.
+				p.Meta["info_latest"] = "1"
+			}
 		}
 		pkgs = append(pkgs, p)
 	}

@@ -73,8 +73,8 @@ func SeedKeys(rootCache, userCache string) {
 		if _, err := os.Stat(dst); err == nil {
 			continue
 		}
-		data, err := os.ReadFile(k)                                     //nolint:gosec // path from a glob of root's cache
-		if err != nil || os.MkdirAll(filepath.Dir(dst), 0o755) != nil { //nolint:gosec // public keys, world-readable like root's
+		data, err := os.ReadFile(k) //nolint:gosec // path from a glob of root's cache
+		if err != nil || os.MkdirAll(filepath.Dir(dst), 0o755) != nil {
 			continue
 		}
 		_ = os.WriteFile(dst, data, 0o644) //nolint:gosec // public key

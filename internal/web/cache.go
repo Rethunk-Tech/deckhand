@@ -60,6 +60,7 @@ func (c *cache) RoundTrip(req *http.Request) (*http.Response, error) {
 	k := c.key(req)
 	meta, _ := os.ReadFile(k + ".meta") //nolint:gosec // k is a hash under our cache dir
 	etag, lastMod, _ := strings.Cut(string(meta), "\n")
+	lastMod, _, _ = strings.Cut(lastMod, "\n") // an entry written by a newer layout may carry more lines
 	if etag != "" || lastMod != "" {
 		req = req.Clone(req.Context())
 		if etag != "" {

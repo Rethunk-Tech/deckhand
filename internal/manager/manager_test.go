@@ -1,6 +1,8 @@
 package manager_test
 
 import (
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
@@ -34,5 +36,29 @@ func TestPseudoVersionIsNotAPrerelease(t *testing.T) {
 	}
 	if !manager.IsPrerelease("v1.0.0-rc.1") {
 		t.Error("rc is a prerelease")
+	}
+}
+
+// Two keys fetch at once (each fetch waits for the other to start); one key fetches once.
+func TestCacheFetchesKeysConcurrentlyAndEachOnce(t *testing.T) {
+	t.Parallel()
+	var c manager.Cache
+	var started sync.WaitGroup
+	started.Add(2)
+	var calls atomic.Int32
+	var wg sync.WaitGroup
+	for _, k := range []string{"a", "b", "a", "b"} {
+		wg.Go(func() {
+			_, _ = c.Get(k, func() ([]string, error) {
+				calls.Add(1)
+				started.Done()
+				started.Wait()
+				return []string{k}, nil
+			})
+		})
+	}
+	wg.Wait()
+	if calls.Load() != 2 {
+		t.Errorf("fetches = %d", calls.Load())
 	}
 }

@@ -129,28 +129,45 @@ func IsPseudo(v string) bool {
 
 var pseudoRE = regexp.MustCompile(`(^|\.)(0\.)?\d{14}-[0-9a-f]{12}$`)
 
-// Cache memoises one lookup per key, so Latest asked twice for a package fetches once.
+// Cache memoises one lookup per key, so Latest asked twice for a package fetches once. Callers of
+// one key wait for its fetch; different keys fetch concurrently.
 type Cache struct {
 	mu sync.Mutex
-	m  map[string][]string
+	m  map[string]*entry
+}
+
+type entry struct {
+	done chan struct{}
+	v    []string
+	err  error
 }
 
 // Get returns the cached value for key or stores what fetch returns; a failed fetch is not cached.
 func (c *Cache) Get(key string, fetch func() ([]string, error)) ([]string, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if v, ok := c.m[key]; ok {
-		return v, nil
-	}
-	v, err := fetch()
-	if err != nil {
-		return nil, err
+	if e, ok := c.m[key]; ok {
+		c.mu.Unlock()
+		<-e.done
+		if e.err == nil {
+			return e.v, nil
+		}
+		return c.Get(key, fetch)
 	}
 	if c.m == nil {
-		c.m = map[string][]string{}
+		c.m = map[string]*entry{}
 	}
-	c.m[key] = v
-	return v, nil
+	e := &entry{done: make(chan struct{})}
+	c.m[key] = e
+	c.mu.Unlock()
+	defer close(e.done)
+	e.v, e.err = fetch()
+	if e.err != nil {
+		c.mu.Lock()
+		delete(c.m, key)
+		c.mu.Unlock()
+		return nil, e.err
+	}
+	return e.v, nil
 }
 
 // Judge is embedded by a manager that decides outdatedness itself, with no orderable pair.

@@ -57,7 +57,12 @@ func WriteText(w io.Writer, rep Report, all bool) {
 	}
 	section("actionable", rep.Actionable)
 	section("major (needs --major)", onlyMajor(rep))
-	section("info", rep.Info)
+	info := rep.Info
+	if !all {
+		// A pin is deliberate and needs no attention; --all still shows it.
+		info = slices.DeleteFunc(slices.Clone(info), func(r Row) bool { return slices.Contains(r.Flags, "pinned") })
+	}
+	section("info", info)
 	if all {
 		section("current", rep.Current)
 	}

@@ -259,8 +259,13 @@ func TestRowsPrintByKey(t *testing.T) {
 func TestTextOmitsTheTargetOfAPin(t *testing.T) {
 	t.Parallel()
 	var buf strings.Builder
-	report.WriteText(&buf, report.Report{Info: []report.Row{{Key: "rustup:1.100.1", Installed: "1.100.1", Latest: "unknown", Flags: []string{"pinned"}}}}, false)
-	if strings.Contains(buf.String(), "->") || strings.Contains(buf.String(), "unknown") {
-		t.Errorf("pinned row = %q", buf.String())
+	rep := report.Report{Info: []report.Row{{Key: "rustup:1.100.1", Installed: "1.100.1", Latest: "unknown", Flags: []string{"pinned"}}}}
+	report.WriteText(&buf, rep, false)
+	if buf.Len() != 0 {
+		t.Errorf("default output lists a pin: %q", buf.String())
+	}
+	report.WriteText(&buf, rep, true)
+	if !strings.Contains(buf.String(), "rustup:1.100.1") || strings.Contains(buf.String(), "->") || strings.Contains(buf.String(), "unknown") {
+		t.Errorf("--all pinned row = %q", buf.String())
 	}
 }

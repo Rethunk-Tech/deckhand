@@ -199,8 +199,8 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 	latestErr := make([]error, len(rows))
 	specs := spec()
 	for i := range rows {
-		if i < len(specs) && reflect.DeepEqual(specs[i].pre, rows[i]) {
-			rows[i], latestErr[i] = specs[i].row, specs[i].err
+		if s, ok := specs[rows[i].Key]; ok && reflect.DeepEqual(s.pre, rows[i]) {
+			rows[i], latestErr[i] = s.row, s.err
 			continue
 		}
 		wg.Go(func() {
@@ -241,19 +241,16 @@ type specRow struct {
 }
 
 // speculate resolves each manager's rows as soon as it and every manager before it in claim order
-// have listed, instead of after the slowest. The returned wait gives those rows in claim order;
-// Collect keeps one only when its final pre-resolve row is identical, so the report cannot change.
-// The unowned Scanner needs every fence and stops the walk; a filtered run is not speculated,
-// since most of its rows would be dropped.
-func speculate(ctx context.Context, lists []listed, done []chan struct{}, sem chan struct{}, o Options) func() []*specRow {
-	var out []*specRow
+// have listed, instead of after the slowest. The returned wait gives those rows by key; Collect
+// keeps one only when its final pre-resolve row is identical, so the report cannot change. The
+// unowned Scanner needs every fence and stops the walk. A filtered run resolves only the rows a
+// filter names; their dependencies are resolved after listing, as before.
+func speculate(ctx context.Context, lists []listed, done []chan struct{}, sem chan struct{}, o Options) func() map[string]*specRow {
+	out := map[string]*specRow{}
 	var wg sync.WaitGroup
 	walked := make(chan struct{})
 	go func() {
 		defer close(walked)
-		if len(o.Filters) > 0 {
-			return
-		}
 		claimed := map[string]bool{}
 		for i := range lists {
 			<-done[i]
@@ -263,7 +260,10 @@ func speculate(ctx context.Context, lists []listed, done []chan struct{}, sem ch
 			}
 			for _, p := range claim(l.pkgs, claimed) {
 				s := &specRow{pre: newRow(l.m, p)}
-				out = append(out, s)
+				if !named(s.pre, o.Filters) {
+					continue
+				}
+				out[s.pre.Key] = s
 				s.row = s.pre
 				s.row.Flags = slices.Clone(s.pre.Flags)
 				m := l.m
@@ -276,7 +276,7 @@ func speculate(ctx context.Context, lists []listed, done []chan struct{}, sem ch
 			}
 		}
 	}()
-	return func() []*specRow {
+	return func() map[string]*specRow {
 		<-walked
 		wg.Wait()
 		return out
@@ -425,19 +425,37 @@ func newRow(m manager.Manager, p manager.Pkg) Row {
 	}
 }
 
+// named reports whether r is selected by filters (every row when there are none), by the rule
+// filter applies.
+func named(r Row, filters []string) bool {
+	if len(filters) == 0 {
+		return true
+	}
+	for _, f := range filters {
+		mgr, tool, qualified := strings.Cut(f, ":")
+		if !qualified {
+			mgr, tool = "", f
+		}
+		if (mgr == "" || r.Manager == mgr) && (r.Tool == tool || slices.Contains(r.Bins, tool)) {
+			return true
+		}
+	}
+	return false
+}
+
 func filter(rows []Row, filters []string, ms []ManagerStatus) ([]Row, error) {
 	if len(filters) == 0 {
 		return rows, nil
 	}
 	var out []Row
 	for _, f := range filters {
-		mgr, tool, qualified := strings.Cut(f, ":")
+		mgr, _, qualified := strings.Cut(f, ":")
 		if !qualified {
-			mgr, tool = "", f
+			mgr = ""
 		}
 		hit := false
 		for _, r := range rows {
-			if (mgr == "" || r.Manager == mgr) && (r.Tool == tool || slices.Contains(r.Bins, tool)) {
+			if named(r, []string{f}) {
 				hit = true
 				if !slices.ContainsFunc(out, func(o Row) bool { return o.Key == r.Key }) {
 					out = append(out, r)

@@ -256,16 +256,21 @@ func TestRowsPrintByKey(t *testing.T) {
 	}
 }
 
-func TestTextOmitsTheTargetOfAPin(t *testing.T) {
+func TestTextOmitsPinsAndUnjudgedSelfUpdaters(t *testing.T) {
 	t.Parallel()
 	var buf strings.Builder
-	rep := report.Report{Info: []report.Row{{Key: "rustup:1.100.1", Installed: "1.100.1", Latest: "unknown", Flags: []string{"pinned"}}}}
+	rep := report.Report{Info: []report.Row{
+		{Key: "rustup:1.100.1", Installed: "1.100.1", Latest: "unknown", Flags: []string{"pinned"}},
+		{Key: "self:cursor-agent", Installed: "2026.12.20", Latest: "unknown", Flags: []string{"self"}},
+	}}
 	report.WriteText(&buf, rep, false)
 	if buf.Len() != 0 {
 		t.Errorf("default output lists a pin: %q", buf.String())
 	}
 	report.WriteText(&buf, rep, true)
-	if !strings.Contains(buf.String(), "rustup:1.100.1") || strings.Contains(buf.String(), "->") || strings.Contains(buf.String(), "unknown") {
+	_, pin, _ := strings.Cut(buf.String(), "rustup:")
+	pin, _, _ = strings.Cut(pin, "\n")
+	if !strings.Contains(buf.String(), "self:cursor-agent") || strings.Contains(pin, "->") || strings.Contains(pin, "unknown") {
 		t.Errorf("--all pinned row = %q", buf.String())
 	}
 }

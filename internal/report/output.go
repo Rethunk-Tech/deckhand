@@ -59,8 +59,7 @@ func WriteText(w io.Writer, rep Report, all bool) {
 	section("major (needs --major)", onlyMajor(rep))
 	info := rep.Info
 	if !all {
-		// A pin is deliberate and needs no attention; --all still shows it.
-		info = slices.DeleteFunc(slices.Clone(info), func(r Row) bool { return slices.Contains(r.Flags, "pinned") })
+		info = slices.DeleteFunc(slices.Clone(info), quiet)
 	}
 	section("info", info)
 	if all {
@@ -74,6 +73,15 @@ func WriteText(w io.Writer, rep Report, all bool) {
 			fmt.Fprintf(w, "manager %s latest lookup failed: %s\n", m.ID, m.LatestError)
 		}
 	}
+}
+
+// quiet marks an info row that needs no attention, shown only with --all: a deliberate pin, or a
+// tool that updates itself and has no latest to compare against.
+func quiet(r Row) bool {
+	if slices.Contains(r.Flags, "pinned") {
+		return true
+	}
+	return slices.Contains(r.Flags, "self") && (r.Latest == "" || r.Latest == Unknown)
 }
 
 func onlyMajor(rep Report) []Row {

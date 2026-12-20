@@ -15,9 +15,13 @@ import (
 )
 
 // SelfUpdate names a JSON or TOML file and a (dotted) key whose truthy value means the tool updates itself.
+// DisableEnv instead names a variable that turns off an updater which is otherwise always on, and
+// Always marks an updater with no switch at all.
 type SelfUpdate struct {
-	File string `toml:"file"`
-	Key  string `toml:"key"`
+	File       string `toml:"file"`
+	Key        string `toml:"key"`
+	DisableEnv string `toml:"disable_env"`
+	Always     bool   `toml:"always"`
 }
 
 // Tool is one entry. Version is required; Update and Latest are argv arrays.

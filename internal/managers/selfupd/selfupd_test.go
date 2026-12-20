@@ -58,3 +58,17 @@ func TestVersionIgnoresTerminalStyling(t *testing.T) {
 		t.Errorf("Version = %q", got)
 	}
 }
+
+func TestSelfUpdateAlwaysAndDisableEnv(t *testing.T) {
+	if got := selfupd.SelfUpdateOn(&tools.SelfUpdate{Always: true}, "/"); got != "on" {
+		t.Errorf("always = %s", got)
+	}
+	t.Setenv("DECKHAND_TEST_NO_UPDATE", "")
+	if got := selfupd.SelfUpdateOn(&tools.SelfUpdate{DisableEnv: "DECKHAND_TEST_NO_UPDATE"}, "/"); got != "on" {
+		t.Errorf("unset disable env = %s", got)
+	}
+	t.Setenv("DECKHAND_TEST_NO_UPDATE", "true")
+	if got := selfupd.SelfUpdateOn(&tools.SelfUpdate{DisableEnv: "DECKHAND_TEST_NO_UPDATE"}, "/"); got != "off" {
+		t.Errorf("set disable env = %s", got)
+	}
+}

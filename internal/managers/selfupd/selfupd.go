@@ -71,6 +71,15 @@ func SelfUpdateOn(su *tools.SelfUpdate, home string) string {
 	if su == nil {
 		return "unknown"
 	}
+	switch {
+	case su.Always:
+		return "on"
+	case su.DisableEnv != "":
+		if v := strings.ToLower(os.Getenv(su.DisableEnv)); v == "1" || v == "true" {
+			return "off"
+		}
+		return "on"
+	}
 	b, err := os.ReadFile(tools.ExpandHome(su.File, home))
 	if err != nil {
 		return "unknown"

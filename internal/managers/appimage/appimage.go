@@ -61,12 +61,19 @@ var (
 
 // Installed parses `--list-installed` and marks the entries `--list-updates` names.
 func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
+	var ups string
+	var uerr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ups, uerr = sh.Run(ctx, "", nil, "flatpak", "run", app, "--list-updates")
+	}()
 	out, err := sh.Run(ctx, "", nil, "flatpak", "run", app, "--list-installed")
+	<-done
 	if err != nil {
 		return nil, fmt.Errorf("gearlever --list-installed: %w", err)
 	}
-	ups, err := sh.Run(ctx, "", nil, "flatpak", "run", app, "--list-updates")
-	if err != nil {
+	if err := uerr; err != nil {
 		return nil, fmt.Errorf("gearlever --list-updates: %w", err)
 	}
 	pkgs := Parse(out, ups)

@@ -25,7 +25,7 @@ A worked example and the contracts: [HUMANS.md](HUMANS.md).
 
 ## Features
 
-- One report across the Go, local-clone, cargo, rustup, uv, bun (packages and runtime), npm, brew, Flatpak, snap, AppImage, dotnet, Android SDK, dnf and Go toolchain managers, self and unowned PATH binaries, as text or `--json`.
+- One report across the Go, local-clone, cargo, rustup, uv, bun (packages and runtime), npm, brew, Flatpak, snap, AppImage, dotnet, Android SDK, dnf, AUR (report only) and Go toolchain managers, self and unowned PATH binaries, as text or `--json`.
 - `deckhand apply [--major] [[MANAGER:]TOOL...]` updates the actionable rows, one by one, under a lock, and re-reads each version.
 - Exit codes: 0 nothing actionable, 1 an update is available, 2 usage error or no manager answered, 3 runtime error.
 - Never downgrades: an install newer than the latest release is reported `ahead` and left alone.

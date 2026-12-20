@@ -1,0 +1,128 @@
+// Package aur reports foreign pacman packages (AUR builds) against the AUR RPC; it never applies.
+package aur
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
+	"github.com/Rethunk-Tech/deckhand/internal/sh"
+	"github.com/Rethunk-Tech/deckhand/internal/web"
+)
+
+// Manager is the report-only AUR manager.
+type Manager struct{ manager.Judge }
+
+// New returns the manager.
+func New() *Manager { return &Manager{} }
+
+// ID is the manager id used in MANAGER: and JSON.
+func (*Manager) ID() string { return "aur" }
+
+// Detect reports whether pacman is on PATH.
+func (*Manager) Detect() bool { _, err := exec.LookPath("pacman"); return err == nil }
+
+// Prefixes lists no tree: pacman installs into system dirs.
+func (*Manager) Prefixes() []string { return nil }
+
+// RPC is the AUR info endpoint; a var so tests can point it at a fake.
+var RPC = "https://aur.archlinux.org/rpc/v5/info"
+
+// Installed lists `pacman -Qm` (packages no sync repo holds) and asks the AUR for all of them in one call.
+func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
+	out, err := sh.Run(ctx, "", nil, "pacman", "-Qm")
+	var ee *exec.ExitError
+	if err != nil && (!errors.As(err, &ee) || ee.ExitCode() != 1) { // exit 1: no foreign packages
+		return nil, fmt.Errorf("pacman -Qm: %w", err)
+	}
+	pkgs := ParseForeign(out)
+	if len(pkgs) == 0 {
+		return nil, nil
+	}
+	q := url.Values{}
+	for _, p := range pkgs {
+		q.Add("arg[]", p.Name)
+	}
+	var res struct {
+		Error   string `json:"error"`
+		Results []struct {
+			Name    string `json:"Name"`
+			Version string `json:"Version"`
+		} `json:"results"`
+	}
+	if err := web.JSON(ctx, RPC+"?"+q.Encode(), "application/json", &res); err != nil {
+		return nil, err
+	}
+	if res.Error != "" {
+		return nil, fmt.Errorf("aur rpc: %s", res.Error)
+	}
+	latest := map[string]string{}
+	for _, r := range res.Results {
+		latest[r.Name] = r.Version
+	}
+	helper := helper()
+	for i := range pkgs {
+		v, ok := latest[pkgs[i].Name]
+		if !ok {
+			pkgs[i].Flags = append(pkgs[i].Flags, "not-in-aur")
+			pkgs[i].Note = "foreign package the AUR does not list"
+			continue
+		}
+		pkgs[i].Meta["aur"] = v
+		if newer(ctx, pkgs[i].Version, v) {
+			pkgs[i].Meta["next"] = v
+			pkgs[i].Note = "-> " + v + ": " + helper + " " + pkgs[i].Name
+		}
+	}
+	return pkgs, nil
+}
+
+// ParseForeign reads `pacman -Qm` lines: "name version". A NAME-debug split package beside NAME
+// is dropped: makepkg builds it from the same PKGBUILD and the AUR never lists it.
+func ParseForeign(out string) []manager.Pkg {
+	var pkgs []manager.Pkg
+	have := map[string]bool{}
+	for line := range strings.Lines(out) {
+		if f := strings.Fields(line); len(f) == 2 {
+			have[f[0]] = true
+			pkgs = append(pkgs, manager.Pkg{Name: f[0], Version: f[1], Flags: []string{"system"}, Meta: map[string]string{"info_latest": "1"}})
+		}
+	}
+	return slices.DeleteFunc(pkgs, func(p manager.Pkg) bool {
+		base, ok := strings.CutSuffix(p.Name, "-debug")
+		return ok && have[base]
+	})
+}
+
+// newer orders pacman versions (epoch:pkgver-pkgrel) with pacman's own vercmp.
+func newer(ctx context.Context, have, want string) bool {
+	out, err := sh.Run(ctx, "", nil, "vercmp", have, want)
+	n, perr := strconv.Atoi(strings.TrimSpace(out))
+	return err == nil && perr == nil && n < 0
+}
+
+func helper() string {
+	for _, h := range []string{"paru", "yay"} {
+		if _, err := exec.LookPath(h); err == nil {
+			return h + " -S"
+		}
+	}
+	return "rebuild with makepkg -si:"
+}
+
+// Latest reports the pending version found by Installed.
+func (*Manager) Latest(_ context.Context, p manager.Pkg, _ string) (manager.Release, error) {
+	v := p.Meta["aur"]
+	return manager.Release{Decided: true, Outdated: p.Meta["next"] != "", Target: v, Overall: v}, nil
+}
+
+// Update is never applied: AUR builds run makepkg and sudo, so the command is printed.
+func (*Manager) Update(context.Context, manager.Pkg, string) (string, error) {
+	return "", errors.New("aur rows are report only: run the printed AUR helper line")
+}

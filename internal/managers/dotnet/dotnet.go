@@ -122,6 +122,9 @@ func (m *Manager) Parse(out string) []manager.Pkg {
 	return pkgs
 }
 
+// FlatContainer is NuGet's package index base; a var so tests can point it at a fake.
+var FlatContainer = "https://api.nuget.org/v3-flatcontainer"
+
 // Latest reads NuGet's flat-container index without prereleases (unless installed is one).
 func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (manager.Release, error) {
 	keepPre := strings.Contains(p.Version, "-")
@@ -129,7 +132,7 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (ma
 		var doc struct {
 			Versions []string `json:"versions"`
 		}
-		if err := web.JSON(ctx, "https://api.nuget.org/v3-flatcontainer/"+strings.ToLower(p.Name)+"/index.json", "", &doc); err != nil {
+		if err := web.JSON(ctx, FlatContainer+"/"+strings.ToLower(p.Name)+"/index.json", "", &doc); err != nil {
 			return nil, err
 		}
 		var out []string

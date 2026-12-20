@@ -1,8 +1,12 @@
 package dotnet_test
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/dotnet"
 )
 
@@ -18,5 +22,25 @@ func TestFourPartVersionsOrderNumerically(t *testing.T) {
 	pkgs := m.Parse("Package Id      Version          Commands\n-----------------------------------------\ndocfx           2.78.5           docfx   \n")
 	if len(pkgs) != 1 || pkgs[0].Name != "docfx" || pkgs[0].Bins[0] != "docfx" {
 		t.Errorf("Parse = %+v", pkgs)
+	}
+}
+
+func TestLatestDropsPrereleasesAndKeepsTheCeiling(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/docfx/index.json" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, `{"versions":["2.78.5","2.79.0","3.0.0-preview.1","3.1.0"]}`)
+	}))
+	defer srv.Close()
+	old := dotnet.FlatContainer
+	dotnet.FlatContainer = srv.URL
+	defer func() { dotnet.FlatContainer = old }()
+	m := dotnet.New()
+	p := manager.Pkg{Name: "DocFX", Version: "2.78.5"}
+	rel, err := m.Latest(t.Context(), p, "2.999999.999999.999999")
+	if err != nil || rel.Target != "2.79.0" || rel.Overall != "3.1.0" {
+		t.Fatalf("Latest = %+v, %v", rel, err)
 	}
 }

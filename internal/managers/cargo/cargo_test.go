@@ -57,3 +57,12 @@ func TestUpdateArgsBinstallOrCargoInstall(t *testing.T) {
 		t.Errorf("with binstall = %v", args)
 	}
 }
+
+func TestIndexPath(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{"a": "1/a", "ab": "2/ab", "abc": "3/a/abc", "Cargo-Audit": "ca/rg/cargo-audit"} {
+		if got := cargo.IndexPath(in); got != want {
+			t.Errorf("IndexPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

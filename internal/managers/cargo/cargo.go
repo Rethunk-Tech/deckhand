@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
@@ -82,14 +83,20 @@ func (m *Manager) Parse(out string) []manager.Pkg {
 	return pkgs
 }
 
-type versionsDoc struct {
-	Versions []struct {
-		Num    string `json:"num"`
-		Yanked bool   `json:"yanked"`
-	} `json:"versions"`
+// IndexPath is a crate's file in the sparse index: the layout cargo itself reads.
+func IndexPath(name string) string {
+	n := strings.ToLower(name)
+	switch len(n) {
+	case 1, 2:
+		return strconv.Itoa(len(n)) + "/" + n
+	case 3:
+		return "3/" + n[:1] + "/" + n
+	default:
+		return n[:2] + "/" + n[2:4] + "/" + n
+	}
 }
 
-// Latest reads crates.io's version list without yanked releases or prereleases (unless installed
+// Latest reads the crates.io sparse index (CDN-served, unthrottled, unlike the API) without yanked releases or prereleases (unless installed
 // is one). A crate built from a local path has no registry answer and stays info.
 func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (manager.Release, error) {
 	if p.Meta["source"] != "" && !strings.HasPrefix(p.Meta["source"], "registry+") {
@@ -97,14 +104,21 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (ma
 	}
 	keepPre := manager.IsPrerelease(p.Version)
 	vs, err := m.cache.Get(p.Name, func() ([]string, error) {
-		var doc versionsDoc
-		if err := web.JSON(ctx, "https://crates.io/api/v1/crates/"+p.Name+"/versions", "", &doc); err != nil {
+		body, err := web.Text(ctx, "https://index.crates.io/"+IndexPath(p.Name))
+		if err != nil {
 			return nil, err
 		}
 		var out []string
-		for _, v := range doc.Versions {
-			if !v.Yanked && (keepPre || !manager.IsPrerelease(v.Num)) {
-				out = append(out, v.Num)
+		for line := range strings.Lines(body) {
+			var v struct {
+				Vers   string `json:"vers"`
+				Yanked bool   `json:"yanked"`
+			}
+			if json.Unmarshal([]byte(line), &v) != nil {
+				return nil, fmt.Errorf("crates.io index %s: bad line", p.Name)
+			}
+			if !v.Yanked && (keepPre || !manager.IsPrerelease(v.Vers)) {
+				out = append(out, v.Vers)
 			}
 		}
 		return out, nil

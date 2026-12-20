@@ -22,7 +22,7 @@ func TestBuildJoinsListAndCheck(t *testing.T) {
 	if n := pkgs[1]; len(n.Flags) != 1 || n.Flags[0] != "nightly" || n.Meta["outdated"] != "" {
 		t.Errorf("nightly = %+v", n)
 	}
-	if p := pkgs[2]; p.Version != "1.100.1" || p.Flags[0] != "pinned" || p.Meta["latest"] != "1.101.0" || p.Meta["info_latest"] == "" {
+	if p := pkgs[2]; p.Version != "1.100.1" || p.Flags[0] != "pinned" {
 		t.Errorf("pinned = %+v", p)
 	}
 }

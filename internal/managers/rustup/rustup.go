@@ -109,10 +109,6 @@ func (m *Manager) Build(list string, checks map[string]verdict) []manager.Pkg {
 			p.Version, _, _ = strings.Cut(full, "-")
 			p.Flags = append(p.Flags, "pinned")
 			p.Note = "pinned toolchain, not updated"
-			// Stable's latest shows how far the pin trails, without offering a target.
-			if st, ok := checks["stable"+hostSuffix]; ok {
-				p.Meta["latest"], p.Meta["info_latest"] = st.latest, "1"
-			}
 		}
 		pkgs = append(pkgs, p)
 	}

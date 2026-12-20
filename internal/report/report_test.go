@@ -255,3 +255,12 @@ func TestRowsPrintByKey(t *testing.T) {
 		t.Errorf("current = %v", got)
 	}
 }
+
+func TestTextOmitsTheTargetOfAPin(t *testing.T) {
+	t.Parallel()
+	var buf strings.Builder
+	report.WriteText(&buf, report.Report{Info: []report.Row{{Key: "rustup:1.100.1", Installed: "1.100.1", Latest: "unknown", Flags: []string{"pinned"}}}}, false)
+	if strings.Contains(buf.String(), "->") || strings.Contains(buf.String(), "unknown") {
+		t.Errorf("pinned row = %q", buf.String())
+	}
+}

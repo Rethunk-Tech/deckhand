@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 )
@@ -44,7 +45,12 @@ func WriteText(w io.Writer, rep Report, all bool) {
 			if len(r.Flags) > 0 {
 				flags = "[" + strings.Join(r.Flags, ",") + "]"
 			}
-			line := strings.TrimRight(strings.Join([]string{"", short(r.Key), r.Installed, "->", latest, flags, short(r.Note)}, "\t"), "\t")
+			arrow := "->"
+			if slices.Contains(r.Flags, "pinned") {
+				// A pin is deliberate: no "to" column.
+				arrow, latest = "", ""
+			}
+			line := strings.TrimRight(strings.Join([]string{"", short(r.Key), r.Installed, arrow, latest, flags, short(r.Note)}, "\t"), "\t")
 			fmt.Fprintln(tw, line)
 		}
 		_ = tw.Flush()

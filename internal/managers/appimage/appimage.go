@@ -71,9 +71,10 @@ var (
 // GearLever does it, since `--list-updates` is the slowest call; it runs only when an AppImage's
 // update source lives in GearLever's own config.
 func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
-	out, err := sh.Run(ctx, "", nil, "flatpak", "run", app, "--list-installed")
+	h, _ := os.UserHomeDir()
+	out, err := listInstalled(h)
 	if err != nil {
-		return nil, fmt.Errorf("gearlever --list-installed: %w", err)
+		return nil, fmt.Errorf("read GearLever's list: %w", err)
 	}
 	pkgs := Parse(out, "")
 	needList := false

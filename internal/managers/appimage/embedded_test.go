@@ -70,3 +70,36 @@ func TestCheckEmbeddedComparesSHA1(t *testing.T) {
 		}
 	}
 }
+
+// The direct listing reads the same rows GearLever's --list-installed prints.
+func TestListInstalledReadsGearLeverFiles(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	apps := filepath.Join(home, "Apps")
+	desk := filepath.Join(home, ".local", "share", "applications")
+	keyfile := filepath.Join(home, ".var", "app", "it.mijorus.gearlever", "config", "glib-2.0", "settings")
+	for _, d := range []string{apps, desk, keyfile} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(p, s string) {
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(keyfile, "keyfile"), "[it/mijorus/gearlever]\nappimages-default-folder='"+apps+"'\n")
+	img := filepath.Join(apps, "tool.appimage")
+	write(img, "\x7fELF\x02\x01\x01\x00AI\x02rest")
+	write(filepath.Join(apps, "plain"), "\x7fELF\x02\x01\x01\x00\x00\x00\x00")
+	write(filepath.Join(desk, "tool.desktop"), "[Desktop Entry]\nName=My Tool\nTryExec="+img+"\nX-AppImage-Version=1.2.3\n[Desktop Action x]\nName=Other\n")
+	write(filepath.Join(desk, "plain.desktop"), "[Desktop Entry]\nName=Plain\nTryExec="+filepath.Join(apps, "plain")+"\n")
+	out, err := appimage.ListInstalled(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkgs := appimage.Parse(out, "")
+	if len(pkgs) != 1 || pkgs[0].Version != "1.2.3" || pkgs[0].Note != "My Tool: GearLever has no update source" || pkgs[0].Meta["path"] != img {
+		t.Fatalf("got %q -> %+v", out, pkgs)
+	}
+}

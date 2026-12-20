@@ -24,3 +24,6 @@ func SetGitHubBase(u string) func() {
 	ghBase = u
 	return func() { ghBase = old }
 }
+
+// ListInstalled exposes the direct GearLever listing.
+var ListInstalled = listInstalled

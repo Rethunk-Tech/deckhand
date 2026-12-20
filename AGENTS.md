@@ -21,6 +21,8 @@ cannot resolve that check from PATH.
 - Nothing runs a binary except a clone-owned ELF with `--version`: unresearched tools are never executed.
 - Prereleases are dropped from every registry lookup unless the installed version is one.
 - A 4xx lookup is that row's problem; any other failure marks the manager `latest_error`.
+- Every web lookup asks the server each run (ETag or Last-Modified revalidation); a cached answer is
+  never served on max-age alone, since that would hide a release published since the last run.
 
 ## Files
 

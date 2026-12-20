@@ -256,12 +256,13 @@ func TestRowsPrintByKey(t *testing.T) {
 	}
 }
 
-func TestTextOmitsPinsAndUnjudgedSelfUpdaters(t *testing.T) {
+func TestTextOmitsPinsAheadBuildsAndUnjudgedSelfUpdaters(t *testing.T) {
 	t.Parallel()
 	var buf strings.Builder
 	rep := report.Report{Info: []report.Row{
 		{Key: "rustup:1.100.1", Installed: "1.100.1", Latest: "unknown", Flags: []string{"pinned"}},
 		{Key: "self:cursor-agent", Installed: "2026.12.20", Latest: "unknown", Flags: []string{"self"}},
+		{Key: "go:toml-test", Installed: "v2.2.1-0.20260711225520-9eef1b959e04", Latest: "v2.2.0", Flags: []string{"ahead"}},
 	}}
 	report.WriteText(&buf, rep, false)
 	if buf.Len() != 0 {

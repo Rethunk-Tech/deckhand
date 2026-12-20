@@ -75,10 +75,10 @@ func WriteText(w io.Writer, rep Report, all bool) {
 	}
 }
 
-// quiet marks an info row that needs no attention, shown only with --all: a deliberate pin, or a
-// tool that updates itself and has no latest to compare against.
+// quiet marks an info row that needs no attention, shown only with --all: a deliberate pin, a
+// build ahead of the newest release, or a tool that updates itself and has no latest to compare.
 func quiet(r Row) bool {
-	if slices.Contains(r.Flags, "pinned") {
+	if slices.Contains(r.Flags, "pinned") || slices.Contains(r.Flags, "ahead") {
 		return true
 	}
 	return slices.Contains(r.Flags, "self") && (r.Latest == "" || r.Latest == Unknown)

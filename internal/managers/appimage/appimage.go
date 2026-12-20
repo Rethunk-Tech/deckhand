@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	semverish "github.com/Rethunk-Tech/go-semverish"
@@ -28,13 +29,18 @@ type Manager struct {
 	manager.Judge
 	roots []string
 	dir   string
+	cache string // Where file SHA-1s are remembered; empty disables it.
 }
 
 // New returns the manager.
 func New() *Manager {
 	h, _ := os.UserHomeDir()
 	dir, _ := tools.Dir()
-	return &Manager{dir: dir, roots: []string{
+	cache := ""
+	if c, err := os.UserCacheDir(); err == nil {
+		cache = filepath.Join(c, "deckhand", "appimage-sha1")
+	}
+	return &Manager{dir: dir, cache: cache, roots: []string{
 		filepath.Join(h, ".local", "share", "flatpak", "app", app), filepath.Join("/var/lib/flatpak/app", app),
 	}}
 }
@@ -61,24 +67,48 @@ var (
 	commitRE = regexp.MustCompile(` \([0-9a-f]{4,}\)$`)
 )
 
-// Installed parses `--list-installed` and marks the entries `--list-updates` names.
+// Installed parses `--list-installed`. Embedded zsync update information is checked here, the way
+// GearLever does it, since `--list-updates` is the slowest call; it runs only when an AppImage's
+// update source lives in GearLever's own config.
 func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
-	var ups string
-	var uerr error
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ups, uerr = sh.Run(ctx, "", nil, "flatpak", "run", app, "--list-updates")
-	}()
 	out, err := sh.Run(ctx, "", nil, "flatpak", "run", app, "--list-installed")
-	<-done
 	if err != nil {
 		return nil, fmt.Errorf("gearlever --list-installed: %w", err)
 	}
-	if err := uerr; err != nil {
-		return nil, fmt.Errorf("gearlever --list-updates: %w", err)
+	pkgs := Parse(out, "")
+	needList := false
+	var wg sync.WaitGroup
+	for i := range pkgs {
+		up := pkgs[i].Meta["updater"]
+		if strings.Contains(up, "UpdatesNotAvailable") {
+			continue
+		}
+		info := ""
+		if strings.Contains(up, "embedded") {
+			info = UpdInfo(pkgs[i].Meta["path"])
+		}
+		if info == "" {
+			needList = true
+			continue
+		}
+		wg.Go(func() {
+			if err := m.checkEmbedded(ctx, &pkgs[i], info); err != nil {
+				pkgs[i].Meta["check_error"] = err.Error()
+			}
+		})
 	}
-	pkgs := Parse(out, ups)
+	wg.Wait()
+	if needList {
+		ups, err := sh.Run(ctx, "", nil, "flatpak", "run", app, "--list-updates")
+		if err != nil {
+			return nil, fmt.Errorf("gearlever --list-updates: %w", err)
+		}
+		for i, q := range Parse(out, ups) {
+			if q.Meta["pending"] != "" {
+				pkgs[i].Meta["pending"] = "1"
+			}
+		}
+	}
 	known, err := tools.LoadAppImages(m.dir)
 	if err != nil {
 		return nil, fmt.Errorf("appimage config: %w", err)
@@ -182,7 +212,7 @@ func Parse(installed, updates string) []manager.Pkg {
 		base := filepath.Base(m[4])
 		p := manager.Pkg{
 			Name: m[4], Note: commitRE.ReplaceAllString(m[1], ""), Version: ver, Bins: []string{base},
-			Paths: map[string]string{base: m[4]}, Meta: map[string]string{"path": m[4]},
+			Paths: map[string]string{base: m[4]}, Meta: map[string]string{"path": m[4], "updater": m[3]},
 		}
 		if strings.Contains(m[3], "UpdatesNotAvailable") {
 			p.Flags = append(p.Flags, "untracked")
@@ -212,8 +242,18 @@ func (*Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.Re
 	if c := p.Meta["latest_cmd"]; c != "" {
 		return latestFromCommand(ctx, c, p.Version)
 	}
+	if e := p.Meta["check_error"]; e != "" {
+		return manager.Release{}, errors.New(e)
+	}
 	if p.Meta["pending"] != "" {
-		return manager.Release{Decided: true, Outdated: true, Target: "available"}, nil
+		next := p.Meta["next"]
+		if next == "" {
+			next = "available"
+		}
+		return manager.Release{Decided: true, Outdated: true, Target: next, Overall: next}, nil
+	}
+	if v := p.Meta["zsync_version"]; v != "" {
+		return manager.Release{Decided: true, Target: v, Overall: v}, nil
 	}
 	return manager.Release{Decided: true}, nil
 }

@@ -1,5 +1,6 @@
 // Package registry is the single list of managers, in claim order: local clone first, then the
-// language managers, the system-package managers, the self-updaters, and unowned last.
+// language managers, the system-package managers, the self-updaters before AppImages (a tools.toml
+// entry is an explicit claim), and unowned last.
 package registry
 
 import (
@@ -35,7 +36,7 @@ func All() []manager.Manager {
 	b := brew.New()
 	return []manager.Manager{
 		clone.New(), gomgr.New(), cargo.New(), rustup.New(), uv.New(), bun.New(), bunrt.New(), gotc.New(),
-		b, flatpak.New(), snap.New(), dnf.New(), aur.New(), dotnet.New(), npm.New(b.Prefixes), android.New(), appimage.New(), selfupd.New(), unowned.New(),
+		b, flatpak.New(), snap.New(), dnf.New(), aur.New(), dotnet.New(), npm.New(b.Prefixes), android.New(), selfupd.New(), appimage.New(), unowned.New(),
 	}
 }
 

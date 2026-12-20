@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -124,14 +125,19 @@ type listed struct {
 // Collect builds the report.
 func Collect(ctx context.Context, o Options) (Report, error) {
 	lists := make([]listed, len(o.Managers))
+	done := make([]chan struct{}, len(o.Managers))
 	var wg sync.WaitGroup
 	for i, m := range o.Managers {
+		done[i] = make(chan struct{})
 		wg.Go(func() {
+			defer close(done[i])
 			lists[i] = listed{m: m}
 			defer recoverInto(&lists[i].err)
 			lists[i].pkgs, lists[i].err = m.Installed(ctx)
 		})
 	}
+	sem := make(chan struct{}, maxLookups)
+	spec := speculate(ctx, lists, done, sem, o)
 	wg.Wait()
 
 	var rep Report
@@ -183,8 +189,12 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 		byID[m.ID()] = m
 	}
 	latestErr := make([]error, len(rows))
-	sem := make(chan struct{}, maxLookups)
+	specs := spec()
 	for i := range rows {
+		if i < len(specs) && reflect.DeepEqual(specs[i].pre, rows[i]) {
+			rows[i], latestErr[i] = specs[i].row, specs[i].err
+			continue
+		}
 		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
@@ -205,6 +215,55 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 		bucket(&rep, r)
 	}
 	return rep, nil
+}
+
+// specRow is a row resolved before every manager listed: pre is the row it started from.
+type specRow struct {
+	pre, row Row
+	err      error
+}
+
+// speculate resolves each manager's rows as soon as it and every manager before it in claim order
+// have listed, instead of after the slowest. The returned wait gives those rows in claim order;
+// Collect keeps one only when its final pre-resolve row is identical, so the report cannot change.
+// The unowned Scanner needs every fence and stops the walk; a filtered run is not speculated,
+// since most of its rows would be dropped.
+func speculate(ctx context.Context, lists []listed, done []chan struct{}, sem chan struct{}, o Options) func() []*specRow {
+	var out []*specRow
+	var wg sync.WaitGroup
+	walked := make(chan struct{})
+	go func() {
+		defer close(walked)
+		if len(o.Filters) > 0 {
+			return
+		}
+		claimed := map[string]bool{}
+		for i := range lists {
+			<-done[i]
+			l := lists[i]
+			if _, scan := l.m.(manager.Scanner); scan || l.err != nil {
+				return
+			}
+			for _, p := range claim(l.pkgs, claimed) {
+				s := &specRow{pre: newRow(l.m, p)}
+				out = append(out, s)
+				s.row = s.pre
+				s.row.Flags = slices.Clone(s.pre.Flags)
+				m := l.m
+				wg.Go(func() {
+					sem <- struct{}{}
+					defer func() { <-sem }()
+					defer recoverInto(&s.err)
+					s.err = resolve(ctx, m, &s.row, o)
+				})
+			}
+		}
+	}()
+	return func() []*specRow {
+		<-walked
+		wg.Wait()
+		return out
+	}
 }
 
 func anyDegraded(rows []Row) bool {

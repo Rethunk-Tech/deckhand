@@ -14,7 +14,7 @@ import (
 
 var client = &http.Client{
 	Timeout:   30 * time.Second,
-	Transport: &httpkit.Transport{UserAgent: "deckhand"},
+	Transport: &httpkit.Transport{UserAgent: "deckhand", Base: &cache{dir: defaultCacheDir(), base: http.DefaultTransport}},
 }
 
 // JSON GETs url and decodes the JSON body into out.

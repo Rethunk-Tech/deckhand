@@ -1,0 +1,40 @@
+package web
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestCacheServesStoredBodyOn304(t *testing.T) {
+	t.Parallel()
+	full, cond := 0, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			cond++
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		full++
+		w.Header().Set("ETag", `"v1"`)
+		_, _ = io.WriteString(w, "index")
+	}))
+	defer srv.Close()
+	hc := &http.Client{Transport: &cache{dir: t.TempDir(), base: http.DefaultTransport}}
+	for range 3 {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
+		resp, err := hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || string(b) != "index" {
+			t.Fatalf("got %d %q", resp.StatusCode, b)
+		}
+	}
+	if full != 1 || cond != 2 {
+		t.Errorf("full %d cond %d", full, cond)
+	}
+}

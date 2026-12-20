@@ -76,12 +76,19 @@ type outdated struct {
 
 // Installed lists on-request formulae, plus each outdated dependency-only formula.
 func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
+	var out string
+	var oerr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		out, oerr = sh.Run(ctx, "", Env, "brew", "outdated", "--json=v2", "--formula")
+	}()
 	info, err := sh.Run(ctx, "", Env, "brew", "info", "--json=v2", "--installed")
+	<-done
 	if err != nil {
 		return nil, fmt.Errorf("brew info: %w", err)
 	}
-	out, err := sh.Run(ctx, "", Env, "brew", "outdated", "--json=v2", "--formula")
-	if err != nil {
+	if err := oerr; err != nil {
 		return nil, fmt.Errorf("brew outdated: %w", err)
 	}
 	return m.Build([]byte(info), []byte(out))

@@ -6,6 +6,19 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An `aur` manager reports foreign pacman packages against the AUR RPC (report only).
+- `--timings` prints each manager's listing time, the slowest lookups and the totals to stderr.
+- tools.toml: `[appimage.NAME]` takes `latest` and `update` commands; `self_update` takes `disable_env` or `always`.
+- Web lookups revalidate from an on-disk cache (ETag or Last-Modified); entries unused for a day are removed.
+
+### Changed
+
+- Faster report: lookups start as soon as their claim-order prefix has listed, cache keys fetch concurrently, cargo reads the crates.io sparse index, and brew, appimage and go overlap their own calls.
+- Rows print sorted by key; pinned rows show no target and are left out of the default text output.
+- Self-updaters claim before AppImages.
+
 ### Fixed
 
 - golangci gosec settings follow canon; an unused `nolint:gosec` in the dnf manager is gone.

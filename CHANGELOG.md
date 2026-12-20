@@ -18,9 +18,12 @@ Notable changes to `deckhand`. The format follows
 - Faster report: lookups start as soon as their claim-order prefix has listed, cache keys fetch concurrently, cargo reads the crates.io sparse index, and brew, appimage and go overlap their own calls.
 - Rows print sorted by key; pinned rows show no target and are left out of the default text output.
 - Self-updaters claim before AppImages.
+- `[ahead]` rows and self-updaters with no known latest are left out of the default text output.
+- AppImages are checked without starting GearLever: deckhand reads its installed list from its files and checks embedded zsync update info itself (GitHub releases by their latest-download link), keeping GearLever for applying.
 
 ### Fixed
 
+- The web cache reads only the validators from a meta file with extra lines.
 - golangci gosec settings follow canon; an unused `nolint:gosec` in the dnf manager is gone.
 
 ## [0.1.1] - 2026-12-19

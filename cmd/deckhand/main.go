@@ -87,7 +87,7 @@ func failure(err error) (int, error) {
 }
 
 func runReport(ctx context.Context, args []string, stdout io.Writer) (int, error) {
-	var asJSON, all, listManagers bool
+	var asJSON, all, listManagers, timed bool
 	var filters []string
 	for _, a := range args {
 		switch {
@@ -97,6 +97,8 @@ func runReport(ctx context.Context, args []string, stdout io.Writer) (int, error
 			all = true
 		case a == "--managers":
 			listManagers = true
+		case a == "--timings":
+			timed = true
 		case strings.HasPrefix(a, "-"):
 			return exitUsage, usageError{"unknown flag " + a}
 		default:
@@ -128,7 +130,7 @@ func runReport(ctx context.Context, args []string, stdout io.Writer) (int, error
 	if err != nil {
 		return exitError, err
 	}
-	rep, err := report.Collect(ctx, report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters})
+	rep, err := report.Collect(ctx, report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters, Timings: timingsTo(timed)})
 	switch {
 	case errors.Is(err, report.ErrNoTool), errors.Is(err, report.ErrNoManager):
 		return exitUsage, err
@@ -333,4 +335,12 @@ func versionLine() string {
 		}
 	}
 	return "deckhand " + version + " (" + sha + ")"
+}
+
+// timingsTo sends --timings to stderr, so --json on stdout stays parseable.
+func timingsTo(on bool) io.Writer {
+	if on {
+		return os.Stderr
+	}
+	return nil
 }

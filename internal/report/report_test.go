@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -223,5 +224,22 @@ func TestBucketUpToDateInfoRowIsCurrent(t *testing.T) {
 	report.Bucket(&rep, report.Row{Installed: "0.1.6", Latest: "0.1.6", Flags: []string{"self", "lookup-failed"}, Note: "failed"})
 	if len(rep.Current) != 2 || len(rep.Info) != 3 {
 		t.Fatalf("current %d info %d", len(rep.Current), len(rep.Info))
+	}
+}
+
+func TestTimingsNameEveryManagerAndLookup(t *testing.T) {
+	t.Parallel()
+	var buf strings.Builder
+	_, err := report.Collect(t.Context(), report.Options{
+		Managers: []manager.Manager{table{id: "t", all: []string{"1.0", "2.0"}, pkgs: []manager.Pkg{pkg("a", "1.0")}}},
+		Now:      time.Now(), Timings: &buf,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"installed t ", "lookup    t:a ", "total ", "(1 lookups)"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("timings lack %q:\n%s", want, buf.String())
+		}
 	}
 }

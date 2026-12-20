@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -74,6 +75,9 @@ type Options struct {
 	Now      time.Time
 	// Filters are [MANAGER:]TOOL; empty means every tool.
 	Filters []string
+	// Timings, when set, receives where the run spent its wall time (--timings).
+	Timings io.Writer
+	t       *timings
 	// Major is set by `apply --major`: a major update of a dependency clears `blocked by major`.
 	Major bool
 }
@@ -124,6 +128,8 @@ type listed struct {
 
 // Collect builds the report.
 func Collect(ctx context.Context, o Options) (Report, error) {
+	o.t = newTimings(o.Timings)
+	defer o.t.write(o.Timings)
 	lists := make([]listed, len(o.Managers))
 	done := make([]chan struct{}, len(o.Managers))
 	var wg sync.WaitGroup
@@ -133,12 +139,14 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 			defer close(done[i])
 			lists[i] = listed{m: m}
 			defer recoverInto(&lists[i].err)
+			defer o.t.since(false, m.ID(), time.Now())
 			lists[i].pkgs, lists[i].err = m.Installed(ctx)
 		})
 	}
 	sem := make(chan struct{}, maxLookups)
 	spec := speculate(ctx, lists, done, sem, o)
 	wg.Wait()
+	o.t.markListed()
 
 	var rep Report
 	rep.Managers = []ManagerStatus{}
@@ -480,6 +488,7 @@ func markDuplicates(rows []Row, path string) {
 // resolve fills a row's Latest, Target, MajorTarget and flags. A non-nil return is a lookup failure
 // already recorded on the row.
 func resolve(ctx context.Context, m manager.Manager, r *Row, o Options) error {
+	defer o.t.since(true, r.Key, time.Now())
 	if ghosted(r) {
 		addFlag(r, "ghost")
 		r.Note = joinNote(r.Note, r.pkg.Meta["ghost_fix"])

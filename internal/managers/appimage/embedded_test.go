@@ -37,6 +37,10 @@ func TestCheckEmbeddedComparesSHA1(t *testing.T) {
 		switch r.URL.Path {
 		case "/app.zsync":
 			fmt.Fprintf(w, "zsync: 0.6.2\nFilename: App-Linux.AppImage\nSHA-1: %s\n\n", remote)
+		case "/o/r/releases/latest/download/App-x86_64.AppImage.zsync":
+			http.Redirect(w, r, "/o/r/releases/download/v2.1.0/App-x86_64.AppImage.zsync", http.StatusFound)
+		case "/o/r/releases/download/v2.1.0/App-x86_64.AppImage.zsync":
+			http.Redirect(w, r, "/app.zsync", http.StatusFound)
 		case "/repos/o/r/releases/latest":
 			fmt.Fprintf(w, `{"tag_name":"v2.1.0","assets":[{"name":"App-x86_64.AppImage.zsync","browser_download_url":%q}]}`, "http://"+r.Host+"/app.zsync")
 		default:
@@ -45,8 +49,13 @@ func TestCheckEmbeddedComparesSHA1(t *testing.T) {
 	}))
 	defer srv.Close()
 	defer appimage.SetAPIBase(srv.URL)()
+	defer appimage.SetGitHubBase(srv.URL)()
 
-	for _, info := range []string{"zsync|" + srv.URL + "/app.zsync", "gh-releases-zsync|o|r|latest|App-*.AppImage.zsync"} {
+	for _, info := range []string{
+		"zsync|" + srv.URL + "/app.zsync",
+		"gh-releases-zsync|o|r|latest|App-*.AppImage.zsync",
+		"gh-releases-zsync|o|r|latest|App-x86_64.AppImage.zsync",
+	} {
 		remote = local
 		p := manager.Pkg{Version: "2.0.0", Meta: map[string]string{"path": file}}
 		if err := appimage.CheckEmbedded(t.Context(), t.TempDir(), &p, info); err != nil || p.Meta["pending"] != "" {

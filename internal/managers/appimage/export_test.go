@@ -17,3 +17,10 @@ func SetAPIBase(u string) func() {
 func CheckEmbedded(ctx context.Context, cache string, p *manager.Pkg, info string) error {
 	return (&Manager{cache: cache}).checkEmbedded(ctx, p, info)
 }
+
+// SetGitHubBase points the latest-download path at a fixture server and returns the restore.
+func SetGitHubBase(u string) func() {
+	old := ghBase
+	ghBase = u
+	return func() { ghBase = old }
+}

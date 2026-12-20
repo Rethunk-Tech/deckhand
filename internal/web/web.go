@@ -68,3 +68,27 @@ func GitHubAuth(ctx context.Context) string {
 	}
 	return ""
 }
+
+// TextFollowing is Text that also returns the first redirect's target, for a URL whose redirect
+// names something the body does not (a GitHub latest-release download names its tag).
+func TextFollowing(ctx context.Context, url string) (body, firstRedirect string, err error) {
+	hc := *client
+	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) == 1 {
+			firstRedirect = req.URL.String()
+		}
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after %d redirects", len(via))
+		}
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return "", "", fmt.Errorf("request %s: %w", url, err)
+	}
+	b, err := httpkit.DoCapped(&hc, req, httpkit.DefaultJSONLimit, nil)
+	if err != nil {
+		return "", "", fmt.Errorf("get %s: %w", url, err)
+	}
+	return string(b), firstRedirect, nil
+}

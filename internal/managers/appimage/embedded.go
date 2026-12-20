@@ -39,8 +39,41 @@ func UpdInfo(file string) string {
 	return strings.TrimSpace(string(bytes.TrimRight(b, "\x00")))
 }
 
+// ghBase is GitHub's web host; a var so tests can point it at a fake.
+var ghBase = "https://github.com"
+
+// fetchZsync fetches the release's .zsync file named by update information, and for a GitHub
+// release its tag's version, since such a .zsync often names an unversioned file. An exact asset
+// name on the latest release skips the API: GitHub's latest-download URL redirects through the tag.
+func fetchZsync(ctx context.Context, info string) (body, tagVersion string, err error) {
+	f := strings.Split(info, "|")
+	if len(f) == 5 && f[0] == "gh-releases-zsync" && f[3] == "latest" && !strings.ContainsAny(f[4], "*?[") {
+		body, via, err := web.TextFollowing(ctx, ghBase+"/"+f[1]+"/"+f[2]+"/releases/latest/download/"+f[4])
+		if err != nil {
+			return "", "", err
+		}
+		return body, tagFromDownload(via), nil
+	}
+	u, tag, err := zsyncURL(ctx, info)
+	if err != nil {
+		return "", "", err
+	}
+	body, err = web.Text(ctx, u)
+	return body, tag, err
+}
+
+// tagFromDownload reads the version from a .../releases/download/TAG/ASSET URL.
+func tagFromDownload(u string) string {
+	_, rest, ok := strings.Cut(u, "/releases/download/")
+	if !ok {
+		return ""
+	}
+	tag, _, _ := strings.Cut(rest, "/")
+	return versionRE.FindString(tag)
+}
+
 // zsyncURL resolves update information to the URL of the release's .zsync file, and for a GitHub
-// release its tag's version, since such a .zsync often names an unversioned file.
+// release its tag's version.
 func zsyncURL(ctx context.Context, info string) (url, tagVersion string, err error) {
 	f := strings.Split(info, "|")
 	switch {
@@ -91,11 +124,7 @@ func ZsyncHeader(body string) (sha, version string) {
 // checkEmbedded does what GearLever's --list-updates does for embedded zsync information: an
 // update is pending when the release's SHA-1 differs from the local file's.
 func (m *Manager) checkEmbedded(ctx context.Context, p *manager.Pkg, info string) error {
-	u, tagVersion, err := zsyncURL(ctx, info)
-	if err != nil {
-		return err
-	}
-	body, err := web.Text(ctx, u)
+	body, tagVersion, err := fetchZsync(ctx, info)
 	if err != nil {
 		return err
 	}

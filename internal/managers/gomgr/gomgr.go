@@ -221,12 +221,24 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (ma
 }
 
 func (*Manager) versions(ctx context.Context, base string, cur int, keepPre bool) ([]string, error) {
+	// The first next-major probe runs beside the current major's lookup: most modules stop there.
+	var next []string
+	var nextErr error
+	probed := make(chan struct{})
+	go func() {
+		defer close(probed)
+		next, nextErr = moduleVersions(ctx, withMajor(base, cur+1), keepPre, false)
+	}()
 	vs, err := moduleVersions(ctx, withMajor(base, cur), keepPre, true)
+	<-probed
 	if err != nil {
 		return nil, err
 	}
 	for n := cur + 1; n < cur+1+maxProbe; n++ {
-		more, err := moduleVersions(ctx, withMajor(base, n), keepPre, false)
+		more, err := next, nextErr
+		if n > cur+1 {
+			more, err = moduleVersions(ctx, withMajor(base, n), keepPre, false)
+		}
 		if err != nil {
 			if errors.Is(err, httpkit.ErrNotFound) || isGone(err) {
 				break

@@ -76,6 +76,7 @@ type outdated struct {
 
 // Installed lists on-request formulae, plus each outdated dependency-only formula.
 func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
+	m.prefetchTaps(ctx)
 	var out string
 	var oerr error
 	done := make(chan struct{})
@@ -228,10 +229,25 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.
 	return rel, nil
 }
 
-func (m *Manager) tapVersion(ctx context.Context, p manager.Pkg) (string, error) {
-	tap := p.Meta["tap"]
+func (m *Manager) syncTap(ctx context.Context, tap string) (string, error) {
 	dir := filepath.Join(m.mirror, strings.ReplaceAll(tap, "/", "--")+".git")
 	_, err := m.cache.Get("tap:"+tap, func() ([]string, error) { return nil, m.syncMirror(ctx, tap, dir) })
+	return dir, err
+}
+
+// prefetchTaps starts fetching every mirrored tap beside the brew listing, so Latest finds it
+// fetched; a mirror is named after its tap, so no brew call is needed to know them.
+func (m *Manager) prefetchTaps(ctx context.Context) {
+	dirs, _ := filepath.Glob(filepath.Join(m.mirror, "*.git"))
+	for _, d := range dirs {
+		tap := strings.ReplaceAll(strings.TrimSuffix(filepath.Base(d), ".git"), "--", "/")
+		go func() { _, _ = m.syncTap(ctx, tap) }()
+	}
+}
+
+func (m *Manager) tapVersion(ctx context.Context, p manager.Pkg) (string, error) {
+	tap := p.Meta["tap"]
+	dir, err := m.syncTap(ctx, tap)
 	if err != nil {
 		return "", err
 	}

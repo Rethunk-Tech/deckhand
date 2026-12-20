@@ -3,6 +3,7 @@ package appimage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	semverish "github.com/Rethunk-Tech/go-semverish"
 
@@ -99,6 +101,11 @@ func SelfUpdating(ctx context.Context, p *manager.Pkg, known map[string]tools.Ap
 	name, _, _ := strings.Cut(p.Note, ":")
 	repo := known[name].Releases
 	if repo == "" {
+		if cmd := known[name].Latest; len(cmd) > 0 {
+			b, _ := json.Marshal(cmd)
+			p.Meta["latest_cmd"], p.Meta["info_latest"] = string(b), "1"
+			p.Note = name + ": no GearLever update source; latest from tools.toml"
+		}
 		return nil
 	}
 	p.Flags = append(slices.DeleteFunc(p.Flags, func(f string) bool { return f == "untracked" }), "self")
@@ -192,6 +199,9 @@ func (*Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.Re
 		c, ok := semverish.Compare(latest, p.Version)
 		return manager.Release{Decided: true, Outdated: ok && c > 0, Target: latest, Overall: latest}, nil
 	}
+	if c := p.Meta["latest_cmd"]; c != "" {
+		return latestFromCommand(ctx, c, p.Version)
+	}
 	if p.Meta["pending"] != "" {
 		return manager.Release{Decided: true, Outdated: true, Target: "available"}, nil
 	}
@@ -211,3 +221,26 @@ var runningRE = regexp.MustCompile(`(?i)\brunning\b`)
 
 // Running reports GearLever's refusal to replace an AppImage that is in use.
 func Running(out string) bool { return runningRE.MatchString(out) }
+
+var versionRE = regexp.MustCompile(`\d+(?:\.\d+)+`)
+
+// latestFromCommand runs a tools.toml latest command and takes the last version it prints.
+func latestFromCommand(ctx context.Context, cmdJSON, installed string) (manager.Release, error) {
+	var cmd []string
+	if err := json.Unmarshal([]byte(cmdJSON), &cmd); err != nil || len(cmd) == 0 {
+		return manager.Release{}, fmt.Errorf("appimage latest command: %q", cmdJSON)
+	}
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := sh.Run(cctx, "", nil, cmd[0], cmd[1:]...)
+	if err != nil {
+		return manager.Release{}, fmt.Errorf("appimage latest: %w", err)
+	}
+	vs := versionRE.FindAllString(out, -1)
+	if len(vs) == 0 {
+		return manager.Release{}, fmt.Errorf("appimage latest printed no version: %q", strings.TrimSpace(out))
+	}
+	v := vs[len(vs)-1]
+	c, ok := semverish.Compare(v, installed)
+	return manager.Release{Decided: true, Outdated: ok && c > 0, Target: v, Overall: v}, nil
+}

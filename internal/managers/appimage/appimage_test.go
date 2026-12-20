@@ -65,3 +65,16 @@ func TestSelfUpdatingOnlyForConfiguredNames(t *testing.T) {
 		t.Errorf("configured row not marked: %+v", mortar)
 	}
 }
+
+func TestLatestCommandTracksAnAppImageGearLeverCannot(t *testing.T) {
+	t.Parallel()
+	p := appimage.Parse("Grok Bot   [1.13.1]   [UpdatesNotAvailable]   /home/u/Apps/grok_bot.appimage   \n", "")[0]
+	known := map[string]tools.AppImage{"Grok Bot": {Latest: []string{"echo", "Grok_Bot_1.14.0.AppImage"}}}
+	if err := appimage.SelfUpdating(t.Context(), &p, known); err != nil || p.Meta["info_latest"] == "" {
+		t.Fatalf("SelfUpdating = %v, meta %+v", err, p.Meta)
+	}
+	rel, err := appimage.New().Latest(t.Context(), p, "")
+	if err != nil || !rel.Outdated || rel.Overall != "1.14.0" {
+		t.Fatalf("Latest = %+v, %v", rel, err)
+	}
+}

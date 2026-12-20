@@ -35,6 +35,8 @@ type Tool struct {
 type AppImage struct {
 	// Releases is the owner/repo whose latest release is the newest version.
 	Releases string `toml:"releases"`
+	// Latest is a command printing the newest version, for an AppImage GearLever cannot track.
+	Latest []string `toml:"latest"`
 }
 
 type file struct {
@@ -112,8 +114,8 @@ func LoadAppImages(dir string) (map[string]AppImage, error) {
 			return nil, err
 		}
 		for name, a := range f.AppImage {
-			if a.Releases == "" {
-				return nil, fmt.Errorf("%s: appimage %q has no releases repo", p, name)
+			if a.Releases == "" && len(a.Latest) == 0 {
+				return nil, fmt.Errorf("%s: appimage %q has neither a releases repo nor a latest command", p, name)
 			}
 			out[name] = a
 		}

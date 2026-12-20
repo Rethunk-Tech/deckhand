@@ -97,8 +97,8 @@ func loadFile(path string, into map[string]Tool) error {
 		if len(t.Version) == 0 {
 			return fmt.Errorf("%s: tool %q has no version command", path, name)
 		}
-		if t.SelfUpdate != nil && (t.SelfUpdate.File == "" || t.SelfUpdate.Key == "") {
-			return fmt.Errorf("%s: tool %q self_update needs file and key", path, name)
+		if su := t.SelfUpdate; su != nil && !su.Always && su.DisableEnv == "" && (su.File == "" || su.Key == "") {
+			return fmt.Errorf("%s: tool %q self_update needs file and key, disable_env, or always", path, name)
 		}
 		into[name] = t
 	}

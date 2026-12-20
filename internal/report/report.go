@@ -222,7 +222,16 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 	for _, r := range rows[:len(selected)] {
 		bucket(&rep, r)
 	}
+	sortRows(&rep)
 	return rep, nil
+}
+
+// sortRows orders every bucket by key: managers list in their own order (self walks a map).
+func sortRows(rep *Report) {
+	byKey := func(a, b Row) int { return strings.Compare(a.Key, b.Key) }
+	for _, rs := range []*[]Row{&rep.Actionable, &rep.Major, &rep.Info, &rep.Current} {
+		slices.SortStableFunc(*rs, byKey)
+	}
 }
 
 // specRow is a row resolved before every manager listed: pre is the row it started from.

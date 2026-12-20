@@ -243,3 +243,15 @@ func TestTimingsNameEveryManagerAndLookup(t *testing.T) {
 		}
 	}
 }
+
+func TestRowsPrintByKey(t *testing.T) {
+	t.Parallel()
+	rep := collect(t, table{id: "t", all: []string{"1.0"}, pkgs: []manager.Pkg{pkg("b", "1.0"), pkg("c", "1.0"), pkg("a", "1.0")}}, hold.File{})
+	var got []string
+	for _, r := range rep.Current {
+		got = append(got, r.Tool)
+	}
+	if strings.Join(got, ",") != "a,b,c" {
+		t.Errorf("current = %v", got)
+	}
+}

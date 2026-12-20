@@ -77,7 +77,7 @@ func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 		pkgs[i].Meta["aur"] = v
 		if newer(ctx, pkgs[i].Version, v) {
 			pkgs[i].Meta["next"] = v
-			pkgs[i].Note = "-> " + v + ": " + helper + " " + pkgs[i].Name
+			pkgs[i].Note = helper + " " + pkgs[i].Name
 		}
 	}
 	return pkgs, nil

@@ -4,7 +4,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestCacheServesStoredBodyOn304(t *testing.T) {
@@ -36,5 +39,23 @@ func TestCacheServesStoredBodyOn304(t *testing.T) {
 	}
 	if full != 1 || cond != 2 {
 		t.Errorf("full %d cond %d", full, cond)
+	}
+}
+
+func TestPruneIdleKeepsRecentlyUsed(t *testing.T) {
+	t.Parallel()
+	c := &cache{dir: t.TempDir()}
+	now := time.Now()
+	for name, age := range map[string]time.Duration{"old.body": 25 * time.Hour, "new.body": time.Hour} {
+		p := filepath.Join(c.dir, name)
+		_ = os.WriteFile(p, nil, 0o600)
+		_ = os.Chtimes(p, now.Add(-age), now.Add(-age))
+	}
+	c.pruneIdle(now)
+	if _, err := os.Stat(filepath.Join(c.dir, "old.body")); !os.IsNotExist(err) {
+		t.Error("idle entry kept")
+	}
+	if _, err := os.Stat(filepath.Join(c.dir, "new.body")); err != nil {
+		t.Error("recent entry removed")
 	}
 }

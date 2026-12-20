@@ -9,7 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 )
+
+// idle is how long an entry may go unused before it is removed: a tool or manager that is gone
+// is never looked up again.
+const idle = 24 * time.Hour
 
 // maxCached is the largest body kept on disk; a larger one is passed through uncached.
 const maxCached = 32 << 20
@@ -17,8 +23,19 @@ const maxCached = 32 << 20
 // cache revalidates GETs with the ETag or Last-Modified of the last 200 and serves the stored
 // body on a 304, so an unchanged index is not downloaded again.
 type cache struct {
-	dir  string // Empty disables the cache.
-	base http.RoundTripper
+	dir   string // Empty disables the cache.
+	base  http.RoundTripper
+	prune sync.Once
+}
+
+// pruneIdle removes entries whose mtime, refreshed on every use, is older than idle.
+func (c *cache) pruneIdle(now time.Time) {
+	ents, _ := os.ReadDir(c.dir)
+	for _, e := range ents {
+		if fi, err := e.Info(); err == nil && now.Sub(fi.ModTime()) > idle {
+			_ = os.Remove(filepath.Join(c.dir, e.Name()))
+		}
+	}
 }
 
 func defaultCacheDir() string {
@@ -39,6 +56,7 @@ func (c *cache) RoundTrip(req *http.Request) (*http.Response, error) {
 	if c.dir == "" || req.Method != http.MethodGet {
 		return c.base.RoundTrip(req)
 	}
+	c.prune.Do(func() { c.pruneIdle(time.Now()) })
 	k := c.key(req)
 	meta, _ := os.ReadFile(k + ".meta") //nolint:gosec // k is a hash under our cache dir
 	etag, lastMod, _ := strings.Cut(string(meta), "\n")
@@ -67,6 +85,9 @@ func (c *cache) RoundTrip(req *http.Request) (*http.Response, error) {
 			return c.base.RoundTrip(req)
 		}
 		_ = resp.Body.Close()
+		now := time.Now()
+		_ = os.Chtimes(k+".body", now, now)
+		_ = os.Chtimes(k+".meta", now, now)
 		resp.StatusCode, resp.Status = http.StatusOK, "200 OK"
 		resp.Body = io.NopCloser(bytes.NewReader(body))
 		resp.ContentLength = int64(len(body))

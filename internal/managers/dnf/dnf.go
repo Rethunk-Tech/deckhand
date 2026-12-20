@@ -93,8 +93,8 @@ func Parse(out string) []manager.Pkg {
 		switch m := pkgRE.FindStringSubmatch(line); {
 		case m != nil:
 			pkgs = append(pkgs, manager.Pkg{
-				Name: m[1] + "." + m[2], Flags: []string{"system"}, Meta: map[string]string{"next": m[3]},
-				Note: "-> " + m[3] + ": sudo dnf upgrade " + m[1],
+				Name: m[1] + "." + m[2], Flags: []string{"system"}, Meta: map[string]string{"next": m[3], "info_latest": "1"},
+				Note: "sudo dnf upgrade " + m[1],
 			})
 		case strings.Contains(line, "verification error"):
 			failed[repo] = true

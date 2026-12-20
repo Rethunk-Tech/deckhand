@@ -161,8 +161,8 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 
 // list runs one tool's version command; ok is false when the tool is not installed.
 func (m *Manager) list(ctx context.Context, name string, tool tools.Tool) (manager.Pkg, bool, error) {
-	path, err := exec.LookPath(tool.Version[0])
-	if err != nil || len(tool.Bins) > 0 && !anyOnPath(tool.Bins) {
+	path, lookErr := exec.LookPath(tool.Version[0])
+	if installed := lookErr == nil && (len(tool.Bins) == 0 || anyOnPath(tool.Bins)); !installed {
 		return manager.Pkg{}, false, nil
 	}
 	cctx, cancel := context.WithTimeout(ctx, cmdTimeout)

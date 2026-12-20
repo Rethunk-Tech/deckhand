@@ -101,11 +101,21 @@ func SelfUpdating(ctx context.Context, p *manager.Pkg, known map[string]tools.Ap
 	name, _, _ := strings.Cut(p.Note, ":")
 	repo := known[name].Releases
 	if repo == "" {
-		if cmd := known[name].Latest; len(cmd) > 0 {
-			b, _ := json.Marshal(cmd)
-			p.Meta["latest_cmd"], p.Meta["info_latest"] = string(b), "1"
-			p.Note = name + ": no GearLever update source; latest from tools.toml"
+		k := known[name]
+		if len(k.Latest) == 0 {
+			return nil
 		}
+		b, _ := json.Marshal(k.Latest)
+		p.Meta["latest_cmd"] = string(b)
+		if len(k.Update) == 0 {
+			p.Meta["info_latest"] = "1"
+			p.Note = name + ": no GearLever update source; latest from tools.toml"
+			return nil
+		}
+		u, _ := json.Marshal(k.Update)
+		p.Meta["update_cmd"] = string(u)
+		p.Flags = slices.DeleteFunc(p.Flags, func(f string) bool { return f == "untracked" })
+		p.Note = name + ": updated by tools.toml"
 		return nil
 	}
 	p.Flags = append(slices.DeleteFunc(p.Flags, func(f string) bool { return f == "untracked" }), "self")
@@ -208,8 +218,16 @@ func (*Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.Re
 	return manager.Release{Decided: true}, nil
 }
 
-// Update runs `gearlever --update PATH --yes`; a running app is skipped by GearLever.
+// Update runs the tools.toml update command when the entry has one, else `gearlever --update PATH
+// --yes`, which skips a running app.
 func (*Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, error) {
+	if c := p.Meta["update_cmd"]; c != "" {
+		var argv []string
+		if err := json.Unmarshal([]byte(c), &argv); err != nil || len(argv) == 0 {
+			return "", fmt.Errorf("appimage update command: %q", c)
+		}
+		return sh.Combined(ctx, "", []string{"APPIMAGE=" + p.Meta["path"]}, argv[0], argv[1:]...)
+	}
 	out, err := sh.Combined(ctx, "", nil, "flatpak", "run", app, "--update", p.Meta["path"], "--yes")
 	if err == nil && Running(out) {
 		return out, manager.ErrSkipped

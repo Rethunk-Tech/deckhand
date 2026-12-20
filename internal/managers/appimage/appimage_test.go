@@ -78,3 +78,16 @@ func TestLatestCommandTracksAnAppImageGearLeverCannot(t *testing.T) {
 		t.Fatalf("Latest = %+v, %v", rel, err)
 	}
 }
+
+func TestUpdateCommandMakesTheRowActionableAndGetsItsPath(t *testing.T) {
+	t.Parallel()
+	p := appimage.Parse("Grok Bot   [1.13.1]   [UpdatesNotAvailable]   /home/u/Apps/grok_bot.appimage   \n", "")[0]
+	known := map[string]tools.AppImage{"Grok Bot": {Latest: []string{"echo", "1.14.0"}, Update: []string{"sh", "-c", `echo "$APPIMAGE"`}}}
+	if err := appimage.SelfUpdating(t.Context(), &p, known); err != nil || len(p.Flags) != 0 || p.Meta["info_latest"] != "" {
+		t.Fatalf("SelfUpdating = %v, flags %v meta %+v", err, p.Flags, p.Meta)
+	}
+	out, err := appimage.New().Update(t.Context(), p, "")
+	if err != nil || out != "/home/u/Apps/grok_bot.appimage\n" {
+		t.Fatalf("Update = %q, %v", out, err)
+	}
+}

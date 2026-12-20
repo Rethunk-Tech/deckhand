@@ -37,6 +37,8 @@ type AppImage struct {
 	Releases string `toml:"releases"`
 	// Latest is a command printing the newest version, for an AppImage GearLever cannot track.
 	Latest []string `toml:"latest"`
+	// Update installs the newest build over $APPIMAGE (the AppImage's path), with Latest.
+	Update []string `toml:"update"`
 }
 
 type file struct {

@@ -3,6 +3,7 @@ package npm_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/managers/npm"
@@ -48,6 +49,18 @@ func TestPrefixesFollowPathAndSkipOtherManagersTrees(t *testing.T) {
 		}
 		if p.Name == "pkg" && (p.Version != "1.2.3" || p.Bins[0] != "pk") {
 			t.Errorf("pkg = %+v", p)
+		}
+	}
+	if err := os.Symlink(filepath.Join(mine, "lib", "node_modules", "pkg"), filepath.Join(mine, "lib", "node_modules", "linked")); err != nil {
+		t.Fatal(err)
+	}
+	pkgs, err = m.Installed(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pkgs {
+		if got := slices.Contains(p.Flags, "untracked"); got != (p.Name == "linked") {
+			t.Errorf("%s flags = %v", p.Name, p.Flags)
 		}
 	}
 }

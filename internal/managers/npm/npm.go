@@ -123,6 +123,11 @@ func (m *Manager) pkg(ctx context.Context, pre, root, name string, system bool) 
 		p.Bins = append(p.Bins, b)
 		p.Paths[b] = filepath.Join(pre, "bin", b)
 	}
+	// `npm link`: an install would replace the link to the working tree with the registry copy.
+	if st, err := os.Lstat(filepath.Join(root, filepath.FromSlash(name))); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		p.Flags = append(p.Flags, "untracked")
+		p.Note = "linked with npm link"
+	}
 	if system {
 		p.Flags = append(p.Flags, "system")
 		p.Note = systemHint(ctx, filepath.Join(root, filepath.FromSlash(name)), pre, name)

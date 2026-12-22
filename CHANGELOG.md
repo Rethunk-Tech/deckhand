@@ -22,6 +22,7 @@ Notable changes to `deckhand`. The format follows
 - Naming the later-on-PATH copy of a duplicate (`apply x:claude`) no longer updates it.
 - `deckhand hold` refuses a VERSION nothing can order (`0.17.x`, `^0.17`, `latest`).
 - A failed brew pin is restored, and `brew upgrade` no longer runs Homebrew's cleanup, which could autoremove a held dependency.
+- `npm link` packages are listed as `untracked` and never overwritten.
 ## [0.2.0] - 2026-12-20
 
 ### Added

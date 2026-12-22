@@ -294,6 +294,12 @@ func (m *Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, 
 	return log + out, err
 }
 
+// Finish runs `brew cleanup`: old kegs, stale downloads and, unless HOMEBREW_NO_AUTOREMOVE is
+// set, dependencies nothing needs any more.
+func (*Manager) Finish(ctx context.Context) (string, error) {
+	return sh.Combined(ctx, "", Env, "brew", "cleanup")
+}
+
 // crossesMajor reports whether latest is in a later major than installed; an unorderable pair
 // never is, since brew's own verdict stands for it.
 func crossesMajor(installed, latest string) bool {

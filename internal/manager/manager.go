@@ -236,3 +236,8 @@ type Janitor interface {
 type Versioner interface {
 	InstalledVersion(ctx context.Context, name string) (string, error)
 }
+
+// Finisher is implemented by a manager with host-wide cleanup to run after an unnamed apply.
+type Finisher interface {
+	Finish(ctx context.Context) (string, error)
+}

@@ -169,3 +169,23 @@ func TestLockRefusesASecondHolderAndFreesOnRelease(t *testing.T) {
 	}
 	release()
 }
+
+type finisher struct {
+	manager.Manager
+	runs int
+}
+
+func (f *finisher) ID() string { return "brew" }
+
+func (f *finisher) Finish(context.Context) (string, error) { f.runs++; return "", nil }
+
+func TestFinishCleansOnlyAnUnnamedApply(t *testing.T) {
+	t.Parallel()
+	f := &finisher{}
+	var w strings.Builder
+	apply.Finish(t.Context(), &w, []manager.Manager{f}, apply.Options{Named: true})
+	apply.Finish(t.Context(), &w, []manager.Manager{f}, apply.Options{})
+	if f.runs != 1 || w.String() != "ok   brew cleanup\n" {
+		t.Errorf("runs=%d out=%q", f.runs, w.String())
+	}
+}

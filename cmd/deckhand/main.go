@@ -315,6 +315,7 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 		fmt.Fprintf(stdout, "%s: %s\n", rf.Row.Key, rf.Reason)
 	}
 	failed := apply.Run(ctx, stdout, byID, rep, plan, o)
+	failed += apply.Finish(ctx, stdout, detected, o)
 	if failed > 0 || len(plan.Refused) > 0 {
 		return exitFailed, nil
 	}

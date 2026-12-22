@@ -111,6 +111,25 @@ func Prepare(ctx context.Context, ms []manager.Manager) error {
 	return errors.Join(errs...)
 }
 
+// Finish runs each manager's cleanup after the updates and returns how many failed. A named
+// apply touches only what was named, so it cleans nothing.
+func Finish(ctx context.Context, w io.Writer, ms []manager.Manager, o Options) (failed int) {
+	for _, m := range ms {
+		f, ok := m.(manager.Finisher)
+		if !ok || o.Named || ctx.Err() != nil {
+			continue
+		}
+		out, err := f.Finish(ctx)
+		if err != nil {
+			fmt.Fprintf(w, "FAIL %s cleanup: %v\n%s", m.ID(), err, indent(out))
+			failed++
+			continue
+		}
+		fmt.Fprintf(w, "ok   %s cleanup\n%s", m.ID(), indent(out))
+	}
+	return failed
+}
+
 // holdBack lists the formulae a pinner manager must not move: unexpired holds and major-only
 // rows (unless --major), minus the ones this run updates itself.
 func holdBack(rep report.Report, plan Plan, id string, o Options) []string {

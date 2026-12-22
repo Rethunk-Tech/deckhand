@@ -6,6 +6,10 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `deckhand apply` with no tool named ends with `brew cleanup`.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

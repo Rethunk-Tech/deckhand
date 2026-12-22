@@ -141,5 +141,9 @@ func InfoDate(out string) string {
 
 // Finish removes runtimes no app needs any more.
 func (*Manager) Finish(ctx context.Context) (string, error) {
-	return sh.Combined(ctx, "", nil, "flatpak", "uninstall", "--unused", "--noninteractive")
+	out, err := sh.Combined(ctx, "", nil, "flatpak", "uninstall", "--unused", "--noninteractive")
+	if err != nil {
+		out += "\nrun: sudo flatpak uninstall --system --unused -y"
+	}
+	return out, err
 }

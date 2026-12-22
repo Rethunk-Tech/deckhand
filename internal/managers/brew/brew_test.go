@@ -118,3 +118,12 @@ func TestLatestOrdersRevisionSuffixes(t *testing.T) {
 		t.Errorf("a revision bump is a minor update: %+v", rel)
 	}
 }
+
+func TestBuildReadsTheNewestKeg(t *testing.T) {
+	t.Parallel()
+	info := `{"formulae":[{"name":"x","tap":"homebrew/core","installed":[{"version":"1.7","installed_on_request":true},{"version":"1.8","installed_on_request":true}]}]}`
+	pkgs, err := brew.New().Build([]byte(info), []byte(`{"formulae":[]}`))
+	if err != nil || len(pkgs) != 1 || pkgs[0].Version != "1.8" {
+		t.Fatalf("Build = %+v, %v", pkgs, err)
+	}
+}

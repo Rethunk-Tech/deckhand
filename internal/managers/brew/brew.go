@@ -114,7 +114,8 @@ func versionOf(info []byte) (string, error) {
 	if len(doc.Formulae) == 0 || len(doc.Formulae[0].Installed) == 0 {
 		return "", errors.New("not installed")
 	}
-	return doc.Formulae[0].Installed[0].Version, nil
+	in := doc.Formulae[0].Installed
+	return in[len(in)-1].Version, nil
 }
 
 // Build joins brew info's formulae with brew outdated's verdicts.
@@ -139,7 +140,7 @@ func (m *Manager) Build(info, out []byte) ([]manager.Pkg, error) {
 		if len(f.Installed) == 0 {
 			continue
 		}
-		in := f.Installed[0]
+		in := f.Installed[len(f.Installed)-1] // brew lists kegs oldest first
 		cur, isBehind := behind[f.Name]
 		if !in.OnRequest && !isBehind {
 			continue

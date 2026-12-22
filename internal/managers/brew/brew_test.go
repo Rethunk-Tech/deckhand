@@ -2,6 +2,7 @@ package brew_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -86,6 +87,22 @@ func TestPinAndRestoreKeepThePriorSetExactly(t *testing.T) {
 	}
 	if err := brew.New().Restore(t.Context()); err != nil {
 		t.Errorf("restore with no record is a no-op: %v", err)
+	}
+}
+
+func TestUpgradeSkipsInstallCleanup(t *testing.T) {
+	fakeBrew(t, "")
+	script := "#!/bin/sh\necho \"cleanup=$HOMEBREW_NO_INSTALL_CLEANUP\"\n"
+	brewPath, err := exec.LookPath("brew")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(brewPath, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, err := brew.New().Update(t.Context(), manager.Pkg{Name: "x"}, "")
+	if err != nil || !strings.Contains(out, "cleanup=1") {
+		t.Errorf("Update = %q, %v", out, err)
 	}
 }
 

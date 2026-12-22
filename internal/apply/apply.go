@@ -168,10 +168,11 @@ func keepingHeld(m manager.Manager, f manager.Finisher, rep report.Report, o Opt
 		if len(names) == 0 {
 			return f.Finish(ctx)
 		}
+		// Deferred first: a failed pin has already recorded the prior set, and maybe pinned some.
+		defer func() { err = errors.Join(err, pn.Restore(context.WithoutCancel(ctx))) }()
 		if err := pn.Pin(ctx, names); err != nil {
 			return "", fmt.Errorf("pin held: %w", err)
 		}
-		defer func() { err = errors.Join(err, pn.Restore(context.WithoutCancel(ctx))) }()
 		return f.Finish(ctx)
 	}
 }

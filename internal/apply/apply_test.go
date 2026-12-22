@@ -218,12 +218,13 @@ func TestSelectLeavesLaterDuplicates(t *testing.T) {
 
 type pinFinisher struct {
 	finisher
-	log []string
+	log    []string
+	pinErr error
 }
 
 func (p *pinFinisher) Pin(_ context.Context, n []string) error {
 	p.log = append(p.log, "pin "+strings.Join(n, ","))
-	return nil
+	return p.pinErr
 }
 
 func (p *pinFinisher) Restore(context.Context) error { p.log = append(p.log, "restore"); return nil }
@@ -240,6 +241,11 @@ func TestFinishPinsHeldAroundTheCleanup(t *testing.T) {
 	apply.Finish(t.Context(), &w, []manager.Manager{p}, report.Report{Held: map[string][]string{"brew": {"dep"}}}, apply.Options{})
 	if got := strings.Join(p.log, ";"); got != "pin dep;cleanup;restore" {
 		t.Errorf("log = %s", got)
+	}
+	p = &pinFinisher{pinErr: errors.New("no pin")}
+	apply.Finish(t.Context(), &w, []manager.Manager{p}, report.Report{Held: map[string][]string{"brew": {"dep"}}}, apply.Options{})
+	if got := strings.Join(p.log, ";"); got != "pin dep;restore" {
+		t.Errorf("failed pin log = %s", got)
 	}
 }
 

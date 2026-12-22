@@ -291,7 +291,9 @@ func (m *Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, 
 			return log, err
 		}
 	}
-	out, err := sh.Combined(ctx, "", append(Env, "HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1"), "brew", "upgrade", p.Name)
+	// No install cleanup: its 30-day periodic run autoremoves held dependencies. Finish cleans up.
+	env := append(slices.Clone(Env), "HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1", "HOMEBREW_NO_INSTALL_CLEANUP=1")
+	out, err := sh.Combined(ctx, "", env, "brew", "upgrade", p.Name)
 	return log + out, err
 }
 

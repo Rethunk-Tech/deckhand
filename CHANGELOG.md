@@ -6,6 +6,11 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A cancelled or timed-out command gets SIGTERM before SIGKILL.
+- A unit that starts a clone's binary through `env` or `sh -c` marks it as a service again, and a refused Flatpak cleanup names its `sudo` line.
+
 ### Added
 
 - `deckhand apply` with no tool named starts with `brew update` and ends with the brew, Flatpak, uv and npm cleanups; held formulae are pinned around the brew one, and a busy uv cache is skipped.

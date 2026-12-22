@@ -30,7 +30,7 @@ A worked example and the contracts: [HUMANS.md](HUMANS.md).
 - Exit codes: 0 nothing actionable, 1 an update is available, 2 usage error or no manager answered, 3 runtime error.
 - Never downgrades: an install newer than the latest release is reported `ahead` and left alone.
 - A major bump (the first non-zero version component) is listed apart from ordinary updates.
-- `deckhand hold` caps a tool at a version or skips it, with an optional expiry date.
+- `deckhand hold` caps a tool at a version or skips it, with an optional expiry date; with no arguments it lists the holds.
 
 ## Documentation
 

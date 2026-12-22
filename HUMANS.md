@@ -16,6 +16,7 @@ deckhand --managers       # which managers were detected
 deckhand hold uv:ruff 0.17.8 --reason "0.18 breaks lint" --until 2027-03-01
 deckhand hold clone:canon --skip
 deckhand hold --rm uv:ruff
+deckhand hold             # list holds
 ```
 
 The package has no importable API: `deckhand` is a command, and `--json` is its interface.
@@ -30,7 +31,7 @@ The package has no importable API: `deckhand` is a command, and `--json` is its 
 | A registry that fails | Rows keep `latest: unknown`; the manager carries `latest_error` and the run is `degraded`; exit stays 0 unless another row is actionable |
 | Major bump | The first non-zero component (`0.17` to `0.18` is major); listed in `major`, never in a bare apply |
 | Never downgrade | An install above the latest release is `ahead`, `info` |
-| `hold TOOL VERSION` | Stores a ceiling the tool still updates up to; `clone` takes `--skip` only (exit 2 otherwise) |
+| `hold TOOL VERSION` | Stores a ceiling the tool still updates up to; `clone` takes `--skip` only, and a VERSION that is neither semver nor PEP 440 is refused (exit 2); a hold matching no row is saved with a warning |
 | `tools.toml`, `tools.d/*.toml` | `[tool.NAME]` with `version`, optional `update`, `latest` (argv arrays) and `self_update` (`{ file, key }`, `{ disable_env = "VAR" }` or `{ always = true }`); a self-updating tool with `latest` shows it without a target; a tool in two drop-ins is an error |
 | `[appimage.NAME]` in the same files | `releases = "owner/repo"`, keyed by the name GearLever lists (no commit suffix): the AppImage updates itself, so its row is `self` with the version embedded in the binary and latest from that repo's GitHub releases; or `latest` (and optional `update`, run with `$APPIMAGE` set) argv arrays for one GearLever cannot track |
 | `apply [--major] [--dry-run] [[MANAGER:]TOOL...]` | With no tool named: `brew update` first, then the updates, then `brew cleanup` (autoremoves unused dependencies; held formulae are pinned around it), `flatpak uninstall --unused` (holds cover updates only), `uv cache prune` (skipped while uv is in use) and `npm cache verify`. `--dry-run` lists all of it and runs none. The output ends with `updated N, skipped M` (tool rows, not stages), then a `failed:` line on failure. One at a time (`flock` on `~/.cache/deckhand/apply.lock`, exit 4 naming the holder's pid); each update is re-read afterwards and no move is a failure; exit 0 all done, 1 any failure (a failed stage included) or a named row not applied, 2 usage, 3 runtime error; never runs sudo, prints the line |

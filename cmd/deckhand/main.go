@@ -54,20 +54,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) (code int
 			code = exitError
 		}
 	}()
-	code, err := dispatch(ctx, args, stdout)
+	code, err := dispatch(ctx, args, stdout, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "deckhand: %v\n", err)
 	}
 	return code
 }
 
-func dispatch(ctx context.Context, args []string, stdout io.Writer) (int, error) {
+func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
 	if len(args) == 1 && args[0] == "--version" {
 		fmt.Fprintln(stdout, versionLine())
 		return exitOK, nil
 	}
 	if len(args) > 0 && args[0] == "hold" {
-		return failure(runHold(ctx, args[1:]))
+		return failure(runHold(ctx, args[1:], stdout, stderr))
 	}
 	if len(args) > 0 && args[0] == "apply" {
 		return runApply(ctx, args[1:], stdout)
@@ -150,8 +150,12 @@ func runReport(ctx context.Context, args []string, stdout io.Writer) (int, error
 	return rep.ExitCode(), nil
 }
 
-// runHold implements `hold [MANAGER:]TOOL VERSION|--skip [--until DATE] [--reason TEXT]` and `hold --rm`.
-func runHold(ctx context.Context, args []string) error {
+// runHold implements `hold` (list), `hold [MANAGER:]TOOL VERSION|--skip [--until DATE]
+// [--reason TEXT]` and `hold --rm`.
+func runHold(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		return listHolds(stdout)
+	}
 	var rm, skip bool
 	var until, reason string
 	var pos []string
@@ -223,7 +227,53 @@ func runHold(ctx context.Context, args []string) error {
 		}
 	}
 	f.Set(h)
-	return hold.Save(path, f)
+	if err := hold.Save(path, f); err != nil {
+		return err
+	}
+	warnNoRow(ctx, stderr, pos[0])
+	return nil
+}
+
+// warnNoRow warns when a saved hold names nothing installed: likely a typo.
+func warnNoRow(ctx context.Context, stderr io.Writer, name string) {
+	detected, _ := registry.Split(registry.All())
+	_, err := report.Collect(ctx, report.Options{Managers: detected, Now: time.Now(), Filters: []string{name}})
+	if errors.Is(err, report.ErrNoTool) {
+		fmt.Fprintf(stderr, "deckhand: warning: hold saved, but %s matches no current row (%v)\n", name, err)
+	}
+}
+
+func listHolds(stdout io.Writer) error {
+	path, err := hold.Path()
+	if err != nil {
+		return err
+	}
+	f, err := hold.Load(path)
+	if err != nil {
+		return err
+	}
+	for _, h := range f.Holds {
+		line := h.Tool
+		if h.Manager != "" {
+			line = h.Manager + ":" + h.Tool
+		}
+		if h.Skip {
+			line += " --skip"
+		} else {
+			line += " " + h.Max
+		}
+		if h.Until != "" {
+			line += " until " + h.Until
+			if h.Expired(time.Now()) {
+				line += " (expired)"
+			}
+		}
+		if h.Reason != "" {
+			line += ": " + h.Reason
+		}
+		fmt.Fprintln(stdout, line)
+	}
+	return nil
 }
 
 var brewRevisionRE = regexp.MustCompile(`_\d+$`)

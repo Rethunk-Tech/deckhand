@@ -35,6 +35,13 @@ func TestHoldVerbAndExitCodes(t *testing.T) {
 	if c := run("hold", "clone:canon", "--skip"); c != 0 {
 		t.Errorf("skip hold on clone = %d %s", c, errb.String())
 	}
+	if c := run("hold", "no-such-tool-anywhere", "--skip", "--until", "2001-01-01"); c != 0 || !strings.Contains(errb.String(), "matches no current row") {
+		t.Errorf("unmatched hold = %d %q", c, errb.String())
+	}
+	if c := run("hold"); c != 0 || !strings.Contains(out.String(), "uv:ruff 0.17.8: x\n") ||
+		!strings.Contains(out.String(), "no-such-tool-anywhere --skip until 2001-01-01 (expired)\n") {
+		t.Errorf("list = %d %q", c, out.String())
+	}
 	if c := run("hold", "--rm", "uv:ruff"); c != 0 {
 		t.Errorf("rm = %d %s", c, errb.String())
 	}

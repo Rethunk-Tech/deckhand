@@ -334,7 +334,8 @@ func verify(ctx context.Context, m manager.Manager, it Item) (string, error) {
 // CheckMove fails an update whose version did not move (when it could and should have), or went down.
 func CheckMove(m manager.Manager, before, after, target string) (string, error) {
 	known := before != "" && before != report.Unknown
-	if known && target != "" && after == before {
+	// A target equal to the installed version is a rebuild (an AppImage): nothing can move.
+	if known && target != "" && target != before && after == before {
 		return after, fmt.Errorf("no move: still %s", before)
 	}
 	var ord manager.Orderer = manager.Semver{}

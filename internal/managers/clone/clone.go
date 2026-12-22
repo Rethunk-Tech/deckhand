@@ -422,6 +422,19 @@ func IsBuildInput(lang, file string) bool {
 	return strings.HasPrefix(file, "cmd/") || base == "Makefile" || base == "justfile"
 }
 
+// execProgram is the program path of a unit's ExecStart line, else "".
+func (m *Manager) execProgram(line string) string {
+	cmd, ok := strings.CutPrefix(strings.TrimSpace(line), "ExecStart=")
+	if !ok {
+		return ""
+	}
+	f := strings.Fields(strings.TrimLeft(cmd, "-@:+! "))
+	if len(f) == 0 {
+		return ""
+	}
+	return strings.Replace(strings.Trim(f[0], `"'`), "%h", m.home, 1)
+}
+
 // service names the deploy script or user unit that makes a binary swap insufficient, else "".
 func (m *Manager) service(dir string, p manager.Pkg) string {
 	if _, err := os.Stat(filepath.Join(dir, "scripts", "deploy.sh")); err == nil {
@@ -435,7 +448,7 @@ func (m *Manager) service(dir string, p manager.Pkg) string {
 		}
 		for _, bin := range p.Paths {
 			for line := range strings.Lines(string(b)) {
-				if strings.HasPrefix(line, "ExecStart=") && strings.Contains(line, bin) {
+				if m.execProgram(line) == bin {
 					return "runs as " + filepath.Base(u) + "; deploy it instead of swapping the binary"
 				}
 			}

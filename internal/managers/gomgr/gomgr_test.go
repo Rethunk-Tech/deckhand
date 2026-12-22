@@ -26,6 +26,17 @@ func TestInstallPathMovesTheMajorSuffix(t *testing.T) {
 	}
 }
 
+func TestPrivateFollowsGoGlobs(t *testing.T) {
+	t.Setenv("GONOPROXY", "*.corp.test,github.com/o/priv-*")
+	for mod, want := range map[string]bool{
+		"git.corp.test/a/b": true, "github.com/o/priv-x/v2": true, "github.com/o/public": false,
+	} {
+		if got := gomgr.Private(t.Context(), mod); got != want {
+			t.Errorf("private(%s) = %v", mod, got)
+		}
+	}
+}
+
 func TestInstalledAndLatestAgainstRealGo(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("go"); err != nil {

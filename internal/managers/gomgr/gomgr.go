@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,6 +17,7 @@ import (
 	httpkit "github.com/Rethunk-Tech/go-httpkit"
 	semverish "github.com/Rethunk-Tech/go-semverish"
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 
 	"github.com/Rethunk-Tech/deckhand/internal/gitclone"
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
@@ -179,19 +179,7 @@ func escape(mod string) string {
 }
 
 func private(ctx context.Context, mod string) bool {
-	for pat := range strings.SplitSeq(goEnv(ctx, "GONOPROXY"), ",") {
-		pat = strings.TrimSpace(pat)
-		if pat == "" {
-			continue
-		}
-		if ok, _ := path.Match(pat, mod); ok {
-			return true
-		}
-		if strings.HasPrefix(mod, strings.TrimSuffix(pat, "/*")+"/") {
-			return true
-		}
-	}
-	return false
+	return module.MatchPrefixPatterns(goEnv(ctx, "GONOPROXY"), mod)
 }
 
 // Latest lists the module's releases (and those of its next majors) and picks within ceiling.

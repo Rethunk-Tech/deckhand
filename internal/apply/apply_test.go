@@ -54,6 +54,7 @@ func TestCheckMove(t *testing.T) {
 		{"1.1.0", "1.0.0", "1.0.5", true},
 		{"unknown", "1.0.0", "1.0.0", false},
 		{"1.0.0", "1.0.0", "", false},
+		{"1.0.0", "1.0.0", "1.0.0", false},
 	} {
 		if _, err := apply.CheckMove(sv, c.before, c.after, c.target); (err != nil) != c.fail {
 			t.Errorf("%+v: %v", c, err)

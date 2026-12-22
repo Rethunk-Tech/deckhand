@@ -25,6 +25,7 @@ Notable changes to `deckhand`. The format follows
 - `npm link` packages are listed as `untracked` and never overwritten.
 - A failing self-tool version command no longer drops every `self` row; that tool is listed as `lookup-failed`.
 - A uv reinstall keeps `--with` extras and git sources, and refuses a requirement it cannot rebuild.
+- A user service marks a tool only when its `ExecStart` program is that binary, `GONOPROXY` globs match as Go does, and an AppImage rebuilt at the same version no longer fails as "no move".
 ## [0.2.0] - 2026-12-20
 
 ### Added

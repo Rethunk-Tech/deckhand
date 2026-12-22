@@ -309,6 +309,25 @@ func TestUVInstallArgsKeepTheReceiptsPythonAndExtras(t *testing.T) {
 	}
 }
 
+func TestServiceMatchesTheWholeProgramPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	units := filepath.Join(home, ".config", "systemd", "user")
+	if err := os.MkdirAll(units, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	unit := "[Service]\nExecStart=-%h/bin/rgit serve\n"
+	if err := os.WriteFile(filepath.Join(units, "rgit.service"), []byte(unit), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for bin, want := range map[string]bool{"rgit": true, "rg": false} {
+		p := manager.Pkg{Paths: map[string]string{bin: filepath.Join(home, "bin", bin)}}
+		if got := clone.New().Service(t.TempDir(), p); (got != "") != want {
+			t.Errorf("service(%s) = %q", bin, got)
+		}
+	}
+}
+
 func TestGroupByCloneNamesOneRowPerClone(t *testing.T) {
 	t.Parallel()
 	mk := func(bin, rev string) manager.Pkg {

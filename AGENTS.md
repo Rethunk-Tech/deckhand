@@ -17,7 +17,7 @@ cannot resolve that check from PATH.
   first manager that lists it, so the clone manager sees a binary before `go` or `uv` does.
 - A manager that judges outdatedness itself (git ancestry) returns `Release.Decided`; the report
   never orders its versions. Registry managers are ordered by `go-semverish`, or PEP 440 for uv.
-- The report never writes outside `~/.cache/deckhand`; `hold` is the only writer of `holds.toml`.
+- The report never writes outside `~/.cache/deckhand` (dnf also seeds `~/.cache/libdnf5`); `hold` is the only writer of `holds.toml`.
 - Nothing runs a binary except a clone-owned ELF with `--version`: unresearched tools are never executed.
 - Prereleases are dropped from every registry lookup unless the installed version is one.
 - A 4xx lookup is that row's problem; any other failure marks the manager `latest_error`.

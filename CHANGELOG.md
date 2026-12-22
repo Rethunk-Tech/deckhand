@@ -8,7 +8,16 @@ Notable changes to `deckhand`. The format follows
 
 ### Added
 
-- `deckhand apply` with no tool named starts with `brew update` and ends with the brew, Flatpak, uv and npm cleanups.
+- `deckhand apply` with no tool named starts with `brew update` and ends with the brew, Flatpak, uv and npm cleanups; held formulae are pinned around the brew one, and a busy uv cache is skipped.
+- `deckhand apply --dry-run` lists what an apply would run.
+- `--json` marks the later-on-PATH side of a duplicate with `later`.
+
+### Fixed
+
+- `apply --major` leaves the later-on-PATH side of a duplicate alone, naming it is refused, and it alone no longer makes the report exit 1.
+- A child holding a command's output open no longer outlasts its timeout; the refresh and cleanup stages are bounded.
+- brew reads the newest of several kegs as installed.
+- A failed apply ends on a `failed:` line naming what failed.
 
 ## [0.2.0] - 2026-12-20
 

@@ -296,6 +296,7 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	if err := apply.Prepare(ctx, detected); err != nil {
 		return exitError, err
 	}
+	stale := apply.Refresh(ctx, stdout, detected, o)
 	rep, err := report.Collect(ctx, report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters, Major: o.Major})
 	switch {
 	case errors.Is(err, report.ErrNoTool), errors.Is(err, report.ErrNoManager):
@@ -314,7 +315,7 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	for _, rf := range plan.Refused {
 		fmt.Fprintf(stdout, "%s: %s\n", rf.Row.Key, rf.Reason)
 	}
-	failed := apply.Run(ctx, stdout, byID, rep, plan, o)
+	failed := stale + apply.Run(ctx, stdout, byID, rep, plan, o)
 	failed += apply.Finish(ctx, stdout, detected, o)
 	if failed > 0 || len(plan.Refused) > 0 {
 		return exitFailed, nil

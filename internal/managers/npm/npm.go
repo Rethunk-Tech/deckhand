@@ -189,3 +189,8 @@ func scopedUserconfig(home, scope, reg, auth string) (string, error) {
 	}
 	return f.Name(), nil
 }
+
+// Finish garbage-collects the npm cache.
+func (*Manager) Finish(ctx context.Context) (string, error) {
+	return sh.Combined(ctx, "", nil, "npm", "cache", "verify")
+}

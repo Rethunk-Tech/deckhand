@@ -138,3 +138,8 @@ func InfoDate(out string) string {
 	}
 	return ""
 }
+
+// Finish removes runtimes no app needs any more.
+func (*Manager) Finish(ctx context.Context) (string, error) {
+	return sh.Combined(ctx, "", nil, "flatpak", "uninstall", "--unused", "--noninteractive")
+}

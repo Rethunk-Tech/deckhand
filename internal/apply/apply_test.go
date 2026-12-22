@@ -179,6 +179,16 @@ func (f *finisher) ID() string { return "brew" }
 
 func (f *finisher) Finish(context.Context) (string, error) { f.runs++; return "", nil }
 
+func (f *finisher) Refresh(context.Context) (string, error) { return "", errors.New("offline") }
+
+func TestRefreshReportsAFailure(t *testing.T) {
+	t.Parallel()
+	var w strings.Builder
+	if n := apply.Refresh(t.Context(), &w, []manager.Manager{&finisher{}}, apply.Options{}); n != 1 || w.String() != "FAIL brew refresh: offline\n" {
+		t.Errorf("failed=%d out=%q", n, w.String())
+	}
+}
+
 func TestFinishCleansOnlyAnUnnamedApply(t *testing.T) {
 	t.Parallel()
 	f := &finisher{}

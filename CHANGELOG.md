@@ -8,7 +8,7 @@ Notable changes to `deckhand`. The format follows
 
 ### Added
 
-- `deckhand apply` with no tool named ends with `brew cleanup`.
+- `deckhand apply` with no tool named starts with `brew update` and ends with the brew, Flatpak, uv and npm cleanups.
 
 ## [0.2.0] - 2026-12-20
 

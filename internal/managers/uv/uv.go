@@ -389,3 +389,8 @@ func (m *Manager) pythonLatest(ctx context.Context, minor, installed, ceiling st
 	}
 	return manager.Pick(m, append(slices.Clone(vs), installed), ceiling), nil
 }
+
+// Finish prunes unreachable cache entries.
+func (*Manager) Finish(ctx context.Context) (string, error) {
+	return sh.Combined(ctx, "", nil, "uv", "cache", "prune")
+}

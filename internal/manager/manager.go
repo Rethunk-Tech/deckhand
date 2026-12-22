@@ -237,6 +237,11 @@ type Versioner interface {
 	InstalledVersion(ctx context.Context, name string) (string, error)
 }
 
+// Refresher is implemented by a manager that updates itself or its metadata before an unnamed apply.
+type Refresher interface {
+	Refresh(ctx context.Context) (string, error)
+}
+
 // Finisher is implemented by a manager with host-wide cleanup to run after an unnamed apply.
 type Finisher interface {
 	Finish(ctx context.Context) (string, error)

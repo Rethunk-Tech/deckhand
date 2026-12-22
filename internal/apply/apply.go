@@ -111,21 +111,41 @@ func Prepare(ctx context.Context, ms []manager.Manager) error {
 	return errors.Join(errs...)
 }
 
-// Finish runs each manager's cleanup after the updates and returns how many failed. A named
-// apply touches only what was named, so it cleans nothing.
-func Finish(ctx context.Context, w io.Writer, ms []manager.Manager, o Options) (failed int) {
+// Refresh runs each manager's own update before the report and returns how many failed.
+func Refresh(ctx context.Context, w io.Writer, ms []manager.Manager, o Options) int {
+	return hostWide(ctx, w, ms, o, "refresh", func(m manager.Manager) func(context.Context) (string, error) {
+		if r, ok := m.(manager.Refresher); ok {
+			return r.Refresh
+		}
+		return nil
+	})
+}
+
+// Finish runs each manager's cleanup after the updates and returns how many failed.
+func Finish(ctx context.Context, w io.Writer, ms []manager.Manager, o Options) int {
+	return hostWide(ctx, w, ms, o, "cleanup", func(m manager.Manager) func(context.Context) (string, error) {
+		if f, ok := m.(manager.Finisher); ok {
+			return f.Finish
+		}
+		return nil
+	})
+}
+
+// hostWide runs one stage per manager that has it. A named apply touches only what was named,
+// so it runs none.
+func hostWide(ctx context.Context, w io.Writer, ms []manager.Manager, o Options, stage string, of func(manager.Manager) func(context.Context) (string, error)) (failed int) {
 	for _, m := range ms {
-		f, ok := m.(manager.Finisher)
-		if !ok || o.Named || ctx.Err() != nil {
+		run := of(m)
+		if run == nil || o.Named || ctx.Err() != nil {
 			continue
 		}
-		out, err := f.Finish(ctx)
+		out, err := run(ctx)
 		if err != nil {
-			fmt.Fprintf(w, "FAIL %s cleanup: %v\n%s", m.ID(), err, indent(out))
+			fmt.Fprintf(w, "FAIL %s %s: %v\n%s", m.ID(), stage, err, indent(out))
 			failed++
 			continue
 		}
-		fmt.Fprintf(w, "ok   %s cleanup\n%s", m.ID(), indent(out))
+		fmt.Fprintf(w, "ok   %s %s\n%s", m.ID(), stage, indent(out))
 	}
 	return failed
 }

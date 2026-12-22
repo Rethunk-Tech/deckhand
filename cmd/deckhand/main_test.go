@@ -21,6 +21,14 @@ func TestHoldVerbAndExitCodes(t *testing.T) {
 	if c := run("hold", "uv:ruff", "0.17.8", "--reason", "x"); c != 0 {
 		t.Fatalf("hold = %d %s", c, errb.String())
 	}
+	for _, v := range []string{"0.17.x", "^0.17", "latest"} {
+		if c := run("hold", "uv:ruff", v); c != 2 {
+			t.Errorf("unorderable %s exits %d", v, c)
+		}
+	}
+	if c := run("hold", "brew:jq", "1.8.1_2"); c != 0 {
+		t.Errorf("a brew revision is a version: %d %s", c, errb.String())
+	}
 	if c := run("hold", "clone:canon", "1.0.0"); c != 2 {
 		t.Errorf("a version hold on clone exits 2, got %d", c)
 	}

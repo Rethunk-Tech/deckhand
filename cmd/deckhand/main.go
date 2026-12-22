@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/Rethunk-Tech/deckhand/internal/apply"
 	"github.com/Rethunk-Tech/deckhand/internal/hold"
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/uv"
 	"github.com/Rethunk-Tech/deckhand/internal/registry"
 	"github.com/Rethunk-Tech/deckhand/internal/report"
 	"github.com/Rethunk-Tech/deckhand/internal/tools"
@@ -207,6 +209,8 @@ func runHold(ctx context.Context, args []string) error {
 		return usageError{"too many arguments"}
 	case !skip && slices.Contains(registry.SkipOnlyHolds, mgr):
 		return usageError{mgr + " takes --skip holds only"}
+	case !skip && !orderable(pos[1]):
+		return usageError{"VERSION " + pos[1] + " is not a version: nothing could be ordered against it"}
 	case !skip:
 		if err := refuseUnqualifiedSkipOnly(ctx, qualified, tool); err != nil {
 			return err
@@ -220,6 +224,19 @@ func runHold(ctx context.Context, args []string) error {
 	}
 	f.Set(h)
 	return hold.Save(path, f)
+}
+
+var brewRevisionRE = regexp.MustCompile(`_\d+$`)
+
+// orderable reports whether v is a version some manager can order: semver (with a brew `_N`
+// revision) or PEP 440.
+func orderable(v string) bool {
+	v = brewRevisionRE.ReplaceAllString(v, "")
+	if _, ok := (manager.Semver{}).Compare(v, v); ok {
+		return true
+	}
+	_, ok := uv.New().Compare(v, v)
+	return ok
 }
 
 func refuseUnqualifiedSkipOnly(ctx context.Context, qualified bool, tool string) error {

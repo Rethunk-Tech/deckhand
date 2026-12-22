@@ -211,12 +211,8 @@ func runHold(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return usageError{"hold needs exactly one of VERSION or --skip"}
 	case len(pos) > 2:
 		return usageError{"too many arguments"}
-	case !skip && slices.Contains(registry.SkipOnlyHolds, mgr):
-		return usageError{mgr + " takes --skip holds only"}
-	case !skip && !orderable(pos[1]):
-		return usageError{"VERSION " + pos[1] + " is not a version: nothing could be ordered against it"}
 	case !skip:
-		if err := refuseUnqualifiedSkipOnly(ctx, qualified, tool); err != nil {
+		if err := checkVersionHold(ctx, mgr, tool, qualified, pos[1]); err != nil {
 			return err
 		}
 		h.Max = pos[1]
@@ -232,6 +228,17 @@ func runHold(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	}
 	warnNoRow(ctx, stderr, pos[0])
 	return nil
+}
+
+// checkVersionHold refuses a VERSION hold that could never apply.
+func checkVersionHold(ctx context.Context, mgr, tool string, qualified bool, version string) error {
+	switch {
+	case slices.Contains(registry.SkipOnlyHolds, mgr):
+		return usageError{mgr + " takes --skip holds only"}
+	case !orderable(version):
+		return usageError{"VERSION " + version + " is not a version: nothing could be ordered against it"}
+	}
+	return refuseUnqualifiedSkipOnly(ctx, qualified, tool)
 }
 
 // warnNoRow warns when a saved hold names nothing installed: likely a typo.

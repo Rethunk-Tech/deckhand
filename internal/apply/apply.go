@@ -345,3 +345,26 @@ func CheckMove(m manager.Manager, before, after, target string) (string, error) 
 	}
 	return after, nil
 }
+
+// Tally passes apply's output through and remembers what failed, so the run can end on it: a
+// consumer that keeps only the tail of the output still sees the failures.
+type Tally struct {
+	W      io.Writer
+	failed []string
+}
+
+func (t *Tally) Write(p []byte) (int, error) {
+	if rest, ok := strings.CutPrefix(string(p), "FAIL "); ok {
+		first, _, _ := strings.Cut(rest, "\n")
+		name, _, _ := strings.Cut(first, ": ")
+		t.failed = append(t.failed, name)
+	}
+	return t.W.Write(p)
+}
+
+// Summary prints the closing line, if anything failed.
+func (t *Tally) Summary() {
+	if len(t.failed) > 0 {
+		fmt.Fprintf(t.W, "failed: %s\n", strings.Join(t.failed, ", "))
+	}
+}

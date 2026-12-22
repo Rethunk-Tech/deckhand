@@ -297,6 +297,8 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	if err := apply.Prepare(ctx, detected); err != nil {
 		return exitError, err
 	}
+	tally := &apply.Tally{W: stdout}
+	stdout = tally
 	stale := apply.Refresh(ctx, stdout, detected, o)
 	rep, err := report.Collect(ctx, report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters, Major: o.Major})
 	switch {
@@ -318,6 +320,7 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	}
 	failed := stale + apply.Run(ctx, stdout, byID, rep, plan, o)
 	failed += apply.Finish(ctx, stdout, detected, rep, o)
+	tally.Summary()
 	if failed > 0 || len(plan.Refused) > 0 {
 		return exitFailed, nil
 	}

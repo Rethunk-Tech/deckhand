@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -239,5 +240,17 @@ func TestFinishPinsHeldAroundTheCleanup(t *testing.T) {
 	apply.Finish(t.Context(), &w, []manager.Manager{p}, report.Report{Held: map[string][]string{"brew": {"dep"}}}, apply.Options{})
 	if got := strings.Join(p.log, ";"); got != "pin dep;cleanup;restore" {
 		t.Errorf("log = %s", got)
+	}
+}
+
+func TestTallyEndsOnTheFailures(t *testing.T) {
+	t.Parallel()
+	var w strings.Builder
+	tl := &apply.Tally{W: &w}
+	fmt.Fprintf(tl, "FAIL go:gopls: boom\n  log\n")
+	fmt.Fprintf(tl, "ok   uv cleanup\n")
+	tl.Summary()
+	if !strings.HasSuffix(w.String(), "failed: go:gopls\n") {
+		t.Errorf("out = %q", w.String())
 	}
 }

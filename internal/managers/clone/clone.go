@@ -191,14 +191,9 @@ func short(rev string) string {
 
 type uvReceipt struct {
 	Tool struct {
-		Requirements []struct {
-			Name      string   `toml:"name"`
-			Git       string   `toml:"git"`
-			Specifier string   `toml:"specifier"`
-			Extras    []string `toml:"extras"`
-		} `toml:"requirements"`
-		Python      string `toml:"python"`
-		Entrypoints []struct {
+		Requirements []map[string]any `toml:"requirements"`
+		Python       string           `toml:"python"`
+		Entrypoints  []struct {
 			Name        string `toml:"name"`
 			InstallPath string `toml:"install-path"`
 		} `toml:"entrypoints"`
@@ -220,7 +215,8 @@ func (m *Manager) uvTools() []manager.Pkg {
 			continue
 		}
 		req := r.Tool.Requirements[0]
-		dir, ok := strings.CutPrefix(req.Git, "file://")
+		git, _ := req["git"].(string)
+		dir, ok := strings.CutPrefix(git, "file://")
 		if !ok {
 			continue
 		}
@@ -241,14 +237,25 @@ func (m *Manager) uvTools() []manager.Pkg {
 		if commit == "" {
 			continue
 		}
+		name, _ := req["name"].(string)
 		p := manager.Pkg{
-			Name: req.Name, Version: short(commit), Paths: map[string]string{},
+			Name: name, Version: short(commit), Paths: map[string]string{},
 			Meta: map[string]string{"rev": commit, "dir": dir, "uv": "1"},
 		}
-		p.Meta["python"], p.Meta["extras"] = r.Tool.Python, strings.Join(req.Extras, ",")
+		var extras []string
+		list, _ := req["extras"].([]any)
+		for _, e := range list {
+			extras = append(extras, fmt.Sprint(e))
+		}
+		p.Meta["python"], p.Meta["extras"] = r.Tool.Python, strings.Join(extras, ",")
 		var with []string
 		for _, w := range r.Tool.Requirements[1:] {
-			with = append(with, w.Name+w.Specifier)
+			s, err := manager.UVRequirement(w)
+			if err != nil {
+				p.Meta["with_error"] = err.Error()
+				continue
+			}
+			with = append(with, s)
 		}
 		p.Meta["with"] = strings.Join(with, "\n")
 		for _, e := range r.Tool.Entrypoints {

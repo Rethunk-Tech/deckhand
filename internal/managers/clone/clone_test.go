@@ -239,7 +239,7 @@ func TestUVReceiptMapsToCloneWithAndWithoutRev(t *testing.T) {
 		if err := os.MkdirAll(dist, 0o750); err != nil {
 			t.Fatal(err)
 		}
-		rec := "[tool]\nrequirements = [{ name = \"tool\", git = \"file://" + cdir + suffix + "\" }]\n"
+		rec := "[tool]\nrequirements = [{ name = \"tool\", git = \"file://" + cdir + suffix + "\" }, { name = \"w\", extras = [\"e\"], git = \"https://x.test/w?tag=v1\" }]\n"
 		if err := os.WriteFile(filepath.Join(tool, "uv-receipt.toml"), []byte(rec), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -248,7 +248,7 @@ func TestUVReceiptMapsToCloneWithAndWithoutRev(t *testing.T) {
 			t.Fatal(err)
 		}
 		pkgs := clone.New().UVTools()
-		if len(pkgs) != 1 || pkgs[0].Meta["dir"] != cdir {
+		if len(pkgs) != 1 || pkgs[0].Meta["dir"] != cdir || pkgs[0].Meta["with"] != "w[e] @ git+https://x.test/w@v1" {
 			t.Errorf("suffix %q: got %+v, want dir %s", suffix, pkgs, cdir)
 		}
 	}

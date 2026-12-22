@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -214,12 +215,8 @@ func allYanked(files []struct {
 
 type receipt struct {
 	Tool struct {
-		Requirements []struct {
-			Name      string   `toml:"name"`
-			Specifier string   `toml:"specifier"`
-			Extras    []string `toml:"extras"`
-		} `toml:"requirements"`
-		Python string `toml:"python"`
+		Requirements []map[string]any `toml:"requirements"`
+		Python       string           `toml:"python"`
 	} `toml:"tool"`
 }
 
@@ -242,17 +239,26 @@ func (m *Manager) UpdateArgs(p manager.Pkg, target, overall string) ([]string, e
 	if rc.Tool.Python != "" {
 		args = append(args, "--python", rc.Tool.Python)
 	}
-	extras := ""
+	name := p.Name
 	for i, r := range rc.Tool.Requirements {
 		if i == 0 {
-			if len(r.Extras) > 0 {
-				extras = "[" + strings.Join(r.Extras, ",") + "]"
+			// Its specifier is replaced below; any other source cannot be.
+			r = maps.Clone(r)
+			delete(r, "specifier")
+			if r["git"] != nil {
+				return nil, fmt.Errorf("%s is installed from git", p.Name)
+			}
+			if name, err = manager.UVRequirement(r); err != nil {
+				return nil, err
 			}
 			continue
 		}
-		args = append(args, "--with", r.Name+r.Specifier)
+		w, err := manager.UVRequirement(r)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--with", w)
 	}
-	name := p.Name + extras
 	switch {
 	case target == overall && p.Meta["hold_max"] == "":
 		args = append(args, name)

@@ -24,6 +24,7 @@ Notable changes to `deckhand`. The format follows
 - A failed brew pin is restored, and `brew upgrade` no longer runs Homebrew's cleanup, which could autoremove a held dependency.
 - `npm link` packages are listed as `untracked` and never overwritten.
 - A failing self-tool version command no longer drops every `self` row; that tool is listed as `lookup-failed`.
+- A uv reinstall keeps `--with` extras and git sources, and refuses a requirement it cannot rebuild.
 ## [0.2.0] - 2026-12-20
 
 ### Added

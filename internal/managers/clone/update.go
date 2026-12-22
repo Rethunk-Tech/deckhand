@@ -138,6 +138,9 @@ func (m *Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, 
 		return "", fmt.Errorf("%s has no default branch", dir)
 	}
 	if p.Meta["uv"] != "" {
+		if e := p.Meta["with_error"]; e != "" {
+			return "", errors.New(e)
+		}
 		return sh.Combined(ctx, "", nil, "uv", uvInstallArgs(p, dir, branch)...)
 	}
 	scratchRoot := filepath.Join(m.home, ".cache", "deckhand", "build")

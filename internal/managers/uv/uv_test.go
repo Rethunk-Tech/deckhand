@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/uv"
 )
 
@@ -64,6 +65,32 @@ func TestInstalledAndLatestAgainstRealUV(t *testing.T) {
 			t.Errorf("Latest(%s) = %+v, %v", p.Name, rel, err)
 		}
 		return
+	}
+}
+
+func TestUpdateArgsRebuildEveryReceiptRequirement(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".local", "share", "uv", "tools", "t")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	receipt := func(with string) {
+		rec := "[tool]\nrequirements = [{ name = \"t\", extras = [\"cli\"] }, " + with + "]\n"
+		if err := os.WriteFile(filepath.Join(dir, "uv-receipt.toml"), []byte(rec), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := manager.Pkg{Name: "t", Version: "1.0", Meta: map[string]string{"hold_max": "2.0"}}
+	receipt(`{ name = "httpx", extras = ["http2"], specifier = ">=0.27" }, { name = "plug", git = "https://example.test/plug?rev=main&subdirectory=py" }`)
+	args, err := uv.New().UpdateArgs(p, "1.1", "2.0")
+	want := "uv tool install -U --with httpx[http2]>=0.27 --with plug @ git+https://example.test/plug@main#subdirectory=py t[cli]==1.1"
+	if got := strings.Join(args, " "); err != nil || got != want {
+		t.Errorf("args = %q, %v", got, err)
+	}
+	receipt(`{ name = "local", editable = "/src/local" }`)
+	if args, err := uv.New().UpdateArgs(p, "1.1", "2.0"); err == nil {
+		t.Errorf("an editable extra cannot be rebuilt: %v", args)
 	}
 }
 

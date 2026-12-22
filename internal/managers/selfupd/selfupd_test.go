@@ -50,6 +50,14 @@ func TestInstalledBinsClaimsNamedBinaries(t *testing.T) {
 	if err != nil || len(pkgs) != 1 || pkgs[0].Version != "1.2.3" || len(pkgs[0].Bins) != 2 || pkgs[0].Paths["fy"] != filepath.Join(bin, "fy") {
 		t.Fatalf("Installed = %+v, %v", pkgs, err)
 	}
+	cfg += "[tool.broken]\nbins = [\"fy\"]\nversion = [\"sh\", \"-c\", \"exit 3\"]\n"
+	if err := os.WriteFile(filepath.Join(dir, "tools.toml"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pkgs, err = selfupd.NewAt(dir, "/").Installed(t.Context())
+	if err != nil || len(pkgs) != 2 || pkgs[0].Name != "broken" || pkgs[0].Flags[0] != "lookup-failed" || pkgs[1].Version != "1.2.3" {
+		t.Fatalf("a broken version command = %+v, %v", pkgs, err)
+	}
 }
 
 func TestVersionIgnoresTerminalStyling(t *testing.T) {

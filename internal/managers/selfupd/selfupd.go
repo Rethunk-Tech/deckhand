@@ -134,24 +134,20 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	// Version commands run concurrently; results keep name order so claims stay stable.
 	names := slices.Sorted(maps.Keys(t))
 	type result struct {
-		p   manager.Pkg
-		ok  bool
-		err error
+		p  manager.Pkg
+		ok bool
 	}
 	res := make([]result, len(names))
 	var wg sync.WaitGroup
 	for i, name := range names {
 		wg.Go(func() {
-			p, ok, err := m.list(ctx, name, t[name])
-			res[i] = result{p, ok, err}
+			p, ok := m.list(ctx, name, t[name])
+			res[i] = result{p, ok}
 		})
 	}
 	wg.Wait()
 	var pkgs []manager.Pkg
 	for _, r := range res {
-		if r.err != nil {
-			return nil, r.err
-		}
 		if r.ok {
 			pkgs = append(pkgs, r.p)
 		}
@@ -159,18 +155,16 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	return pkgs, nil
 }
 
-// list runs one tool's version command; ok is false when the tool is not installed.
-func (m *Manager) list(ctx context.Context, name string, tool tools.Tool) (manager.Pkg, bool, error) {
+// list runs one tool's version command; ok is false when the tool is not installed. A failing
+// command still yields a row, so one broken tool does not hide the others.
+func (m *Manager) list(ctx context.Context, name string, tool tools.Tool) (manager.Pkg, bool) {
 	path, lookErr := exec.LookPath(tool.Version[0])
 	if installed := lookErr == nil && (len(tool.Bins) == 0 || anyOnPath(tool.Bins)); !installed {
-		return manager.Pkg{}, false, nil
+		return manager.Pkg{}, false
 	}
 	cctx, cancel := context.WithTimeout(ctx, cmdTimeout)
 	out, err := sh.Run(cctx, "", nil, path, tool.Version[1:]...)
 	cancel()
-	if err != nil {
-		return manager.Pkg{}, false, fmt.Errorf("%s version: %w", name, err)
-	}
 	bins, paths := []string{filepath.Base(path)}, map[string]string{filepath.Base(path): path}
 	if len(tool.Bins) > 0 {
 		bins, paths = nil, map[string]string{}
@@ -179,6 +173,12 @@ func (m *Manager) list(ctx context.Context, name string, tool tools.Tool) (manag
 				bins, paths[b] = append(bins, b), bp
 			}
 		}
+	}
+	if err != nil {
+		return manager.Pkg{
+			Name: name, Version: "unknown", Bins: bins, Paths: paths, Meta: map[string]string{},
+			Flags: []string{"lookup-failed"}, Note: "version command failed: " + err.Error(),
+		}, true
 	}
 	state := SelfUpdateOn(tool.SelfUpdate, m.home)
 	p := manager.Pkg{
@@ -193,7 +193,7 @@ func (m *Manager) list(ctx context.Context, name string, tool tools.Tool) (manag
 			p.Meta["info_latest"] = "1"
 		}
 	}
-	return p, true, nil
+	return p, true
 }
 
 // Latest runs the entry's latest command, never when the tool updates itself (a check can apply

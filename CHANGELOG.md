@@ -23,6 +23,7 @@ Notable changes to `deckhand`. The format follows
 - `deckhand hold` refuses a VERSION nothing can order (`0.17.x`, `^0.17`, `latest`).
 - A failed brew pin is restored, and `brew upgrade` no longer runs Homebrew's cleanup, which could autoremove a held dependency.
 - `npm link` packages are listed as `untracked` and never overwritten.
+- A failing self-tool version command no longer drops every `self` row; that tool is listed as `lookup-failed`.
 ## [0.2.0] - 2026-12-20
 
 ### Added

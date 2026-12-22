@@ -594,17 +594,22 @@ func setHoldMax(r *Row, capMax string) {
 // gateDecided applies the hold ceiling and major gate to a verdict the manager judged itself; it
 // reports true when the hold blocks the target.
 func gateDecided(r *Row, ord ordering, rel *manager.Release, ceil, capMax string) bool {
-	if !rel.Outdated || rel.Major {
+	if !rel.Outdated {
 		return false
 	}
-	if c, ok := ord.Compare(rel.Target, ceil); !ok || c <= 0 {
-		return false
+	// A manager with no order of its own still has semver-shaped versions, except where they are
+	// commit hashes.
+	if _, ok := ord.Compare(r.Installed, r.Installed); !ok && r.Manager != "clone" && r.Manager != "flatpak" {
+		ord = ordering{manager.Semver{}}
+		ceil, _ = ord.Ceiling(r.Installed)
 	}
 	if c, ok := ord.Compare(rel.Target, capMax); capMax != "" && ok && c > 0 {
 		addFlag(r, "held")
 		return true
 	}
-	rel.Major = true
+	if c, ok := ord.Compare(rel.Target, ceil); ok && c > 0 {
+		rel.Major = true
+	}
 	return false
 }
 

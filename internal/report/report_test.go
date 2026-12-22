@@ -88,7 +88,10 @@ func TestHoldsCapAndSkip(t *testing.T) {
 }
 
 // judge is a manager that decides outdatedness itself, as selfupd, android and bun do.
-type judge struct{ table }
+type judge struct {
+	manager.Judge
+	table
+}
 
 func (judge) Latest(context.Context, manager.Pkg, string) (manager.Release, error) {
 	return manager.Release{Decided: true, Outdated: true, Target: "2.0.0", Overall: "2.0.0"}, nil
@@ -96,7 +99,7 @@ func (judge) Latest(context.Context, manager.Pkg, string) (manager.Release, erro
 
 func TestDecidedVerdictsKeepHoldsAndMajorGate(t *testing.T) {
 	t.Parallel()
-	m := judge{table{id: "j", pkgs: []manager.Pkg{pkg("tool", "1.9.0")}}}
+	m := judge{table: table{id: "j", pkgs: []manager.Pkg{pkg("tool", "1.9.0")}}}
 	rep := collect(t, m, hold.File{})
 	if len(rep.Actionable) != 0 || len(rep.Major) != 1 || rep.Major[0].MajorTarget != "2.0.0" {
 		t.Errorf("a major verdict needs --major: actionable %+v major %+v", rep.Actionable, rep.Major)

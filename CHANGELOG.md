@@ -18,7 +18,7 @@ Notable changes to `deckhand`. The format follows
 - A child holding a command's output open no longer outlasts its timeout; the refresh and cleanup stages are bounded.
 - brew reads the newest of several kegs as installed.
 - A failed apply ends on a `failed:` line naming what failed.
-
+- Holds and the major gate apply to managers that judge outdatedness themselves (self, android, appimage, bunrt, rustup, gotc, brew).
 ## [0.2.0] - 2026-12-20
 
 ### Added

@@ -292,6 +292,7 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	if err != nil {
 		return exitError, err
 	}
+	o.Holds = holds
 	detected, _ := registry.Split(registry.All())
 	if err := apply.Prepare(ctx, detected); err != nil {
 		return exitError, err
@@ -316,7 +317,7 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 		fmt.Fprintf(stdout, "%s: %s\n", rf.Row.Key, rf.Reason)
 	}
 	failed := stale + apply.Run(ctx, stdout, byID, rep, plan, o)
-	failed += apply.Finish(ctx, stdout, detected, o)
+	failed += apply.Finish(ctx, stdout, detected, rep, o)
 	if failed > 0 || len(plan.Refused) > 0 {
 		return exitFailed, nil
 	}

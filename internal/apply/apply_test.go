@@ -193,8 +193,8 @@ func TestFinishCleansOnlyAnUnnamedApply(t *testing.T) {
 	t.Parallel()
 	f := &finisher{}
 	var w strings.Builder
-	apply.Finish(t.Context(), &w, []manager.Manager{f}, apply.Options{Named: true})
-	apply.Finish(t.Context(), &w, []manager.Manager{f}, apply.Options{})
+	apply.Finish(t.Context(), &w, []manager.Manager{f}, report.Report{}, apply.Options{Named: true})
+	apply.Finish(t.Context(), &w, []manager.Manager{f}, report.Report{}, apply.Options{})
 	if f.runs != 1 || w.String() != "ok   brew cleanup\n" {
 		t.Errorf("runs=%d out=%q", f.runs, w.String())
 	}
@@ -212,5 +212,32 @@ func TestSelectLeavesLaterDuplicates(t *testing.T) {
 	rep = report.Report{Actionable: []report.Row{{Key: "x:a", Target: "1.1.0", Later: true}}}
 	if rep.ExitCode() != 0 {
 		t.Error("a later row alone is nothing to do")
+	}
+}
+
+type pinFinisher struct {
+	finisher
+	log []string
+}
+
+func (p *pinFinisher) Pin(_ context.Context, n []string) error {
+	p.log = append(p.log, "pin "+strings.Join(n, ","))
+	return nil
+}
+
+func (p *pinFinisher) Restore(context.Context) error { p.log = append(p.log, "restore"); return nil }
+
+func (p *pinFinisher) Finish(context.Context) (string, error) {
+	p.log = append(p.log, "cleanup")
+	return "", nil
+}
+
+func TestFinishPinsHeldAroundTheCleanup(t *testing.T) {
+	t.Parallel()
+	p := &pinFinisher{}
+	var w strings.Builder
+	apply.Finish(t.Context(), &w, []manager.Manager{p}, report.Report{Held: map[string][]string{"brew": {"dep"}}}, apply.Options{})
+	if got := strings.Join(p.log, ";"); got != "pin dep;cleanup;restore" {
+		t.Errorf("log = %s", got)
 	}
 }

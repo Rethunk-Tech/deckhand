@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Rethunk-Tech/deckhand/internal/hold"
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/report"
 )
@@ -21,6 +22,8 @@ type Options struct {
 	Major bool
 	// Named is set when the user named tools: a named row that is not applied is a refusal.
 	Named bool
+	// Holds are the holds file's entries, for what a cleanup must not remove.
+	Holds hold.File
 }
 
 // Item is one update to run.
@@ -135,13 +138,42 @@ func Refresh(ctx context.Context, w io.Writer, ms []manager.Manager, o Options) 
 }
 
 // Finish runs each manager's cleanup after the updates and returns how many failed.
-func Finish(ctx context.Context, w io.Writer, ms []manager.Manager, o Options) int {
+func Finish(ctx context.Context, w io.Writer, ms []manager.Manager, rep report.Report, o Options) int {
 	return hostWide(ctx, w, ms, o, "cleanup", func(m manager.Manager) func(context.Context) (string, error) {
 		if f, ok := m.(manager.Finisher); ok {
-			return f.Finish
+			return keepingHeld(m, f, rep, o)
 		}
 		return nil
 	})
+}
+
+// keepingHeld pins held tools around a pinner's cleanup, which would otherwise remove one that
+// nothing depends on. The report omits a current dependency, so the holds file is read too.
+func keepingHeld(m manager.Manager, f manager.Finisher, rep report.Report, o Options) func(context.Context) (string, error) {
+	pn, ok := m.(manager.Pinner)
+	if !ok {
+		return f.Finish
+	}
+	return func(ctx context.Context) (out string, err error) {
+		names := holdBack(rep, Plan{}, m.ID(), Options{Major: true})
+		if v, ok := m.(manager.Versioner); ok {
+			for _, h := range o.Holds.Holds {
+				if (h.Manager == "" || h.Manager == m.ID()) && !h.Expired(time.Now()) && !slices.Contains(names, h.Tool) {
+					if _, err := v.InstalledVersion(ctx, h.Tool); err == nil {
+						names = append(names, h.Tool)
+					}
+				}
+			}
+		}
+		if len(names) == 0 {
+			return f.Finish(ctx)
+		}
+		if err := pn.Pin(ctx, names); err != nil {
+			return "", fmt.Errorf("pin held: %w", err)
+		}
+		defer func() { err = errors.Join(err, pn.Restore(context.WithoutCancel(ctx))) }()
+		return f.Finish(ctx)
+	}
 }
 
 // hostWide runs one stage per manager that has it. A named apply touches only what was named,

@@ -37,7 +37,7 @@ type Row struct {
 	Flags       []string `json:"flags,omitempty"`
 	Note        string   `json:"note,omitempty"`
 	// Later marks the side of a duplicate that is later on PATH: apply leaves it alone.
-	Later bool `json:"-"`
+	Later bool `json:"later,omitempty"`
 	pkg   manager.Pkg
 }
 
@@ -729,7 +729,7 @@ func bucket(rep *Report, r Row) {
 
 // ExitCode is 1 when apply would change something, else 0.
 func (r Report) ExitCode() int {
-	if len(r.Actionable) > 0 {
+	if slices.ContainsFunc(r.Actionable, func(r Row) bool { return !r.Later }) {
 		return 1
 	}
 	return 0

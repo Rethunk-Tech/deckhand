@@ -44,6 +44,8 @@ type Plan struct {
 	NeedMajor []report.Row
 }
 
+const laterReason = "not applied: another copy is first on PATH"
+
 // nightlyOK are the flags a named nightly row may carry and still be applied.
 var nightlyOK = []string{"nightly", "hold-expired", "duplicate"}
 
@@ -53,6 +55,9 @@ func Select(rep report.Report, o Options) Plan {
 	var p Plan
 	for _, r := range rep.Actionable {
 		if r.Later {
+			if o.Named {
+				p.Refused = append(p.Refused, Refusal{r, laterReason})
+			}
 			continue
 		}
 		t := r.Target
@@ -66,6 +71,10 @@ func Select(rep report.Report, o Options) Plan {
 			continue
 		}
 		switch {
+		case r.Later:
+			if o.Named {
+				p.Refused = append(p.Refused, Refusal{r, laterReason})
+			}
 		case o.Major:
 			p.Todo = append(p.Todo, Item{Row: r, Target: r.MajorTarget})
 		case o.Named:

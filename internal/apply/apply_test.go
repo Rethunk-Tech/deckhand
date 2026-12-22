@@ -35,8 +35,8 @@ func TestSelectTakesActionableMajorAndNamedRows(t *testing.T) {
 		t.Errorf("--major: %+v", p.Todo)
 	}
 	p = apply.Select(rep, apply.Options{Named: true})
-	if len(p.Todo) != 2 || len(p.Refused) != 2 || p.Refused[0].Reason != "major 3.0: needs --major" ||
-		!strings.Contains(p.Refused[1].Reason, "[held]") {
+	if len(p.Todo) != 2 || len(p.Refused) != 3 || p.Refused[1].Reason != "major 3.0: needs --major" ||
+		!strings.Contains(p.Refused[2].Reason, "[held]") {
 		t.Errorf("named: todo %+v refused %+v", p.Todo, p.Refused)
 	}
 }
@@ -197,5 +197,20 @@ func TestFinishCleansOnlyAnUnnamedApply(t *testing.T) {
 	apply.Finish(t.Context(), &w, []manager.Manager{f}, apply.Options{})
 	if f.runs != 1 || w.String() != "ok   brew cleanup\n" {
 		t.Errorf("runs=%d out=%q", f.runs, w.String())
+	}
+}
+
+func TestSelectLeavesLaterDuplicates(t *testing.T) {
+	t.Parallel()
+	rep := report.Report{Major: []report.Row{{Key: "x:a", MajorTarget: "2.0.0", Later: true}}}
+	if p := apply.Select(rep, apply.Options{Major: true}); len(p.Todo) != 0 {
+		t.Errorf("todo = %+v", p.Todo)
+	}
+	if p := apply.Select(rep, apply.Options{Major: true, Named: true}); len(p.Refused) != 1 {
+		t.Errorf("refused = %+v", p.Refused)
+	}
+	rep = report.Report{Actionable: []report.Row{{Key: "x:a", Target: "1.1.0", Later: true}}}
+	if rep.ExitCode() != 0 {
+		t.Error("a later row alone is nothing to do")
 	}
 }

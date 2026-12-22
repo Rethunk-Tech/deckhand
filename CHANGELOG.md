@@ -19,6 +19,7 @@ Notable changes to `deckhand`. The format follows
 - brew reads the newest of several kegs as installed.
 - A failed apply ends on a `failed:` line naming what failed.
 - Holds and the major gate apply to managers that judge outdatedness themselves (self, android, appimage, bunrt, rustup, gotc, brew).
+- Naming the later-on-PATH copy of a duplicate (`apply x:claude`) no longer updates it.
 ## [0.2.0] - 2026-12-20
 
 ### Added

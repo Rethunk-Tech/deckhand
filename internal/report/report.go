@@ -184,13 +184,14 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 	rows = addLookups(ctx, rows, o)
 	rep.Held = heldTools(rows, o)
 	rep.Degraded = rep.Degraded || anyDegraded(rows)
+	// Before the filter: a named row is still the later copy of one the filter drops.
+	markDuplicates(rows, os.Getenv("PATH"))
 	selected, err := filter(rows, o.Filters, rep.Managers)
 	if err != nil {
 		return rep, err
 	}
 	// A named row is judged against its dependencies, so those are resolved too even when filtered out.
 	rows = withDeps(selected, rows)
-	markDuplicates(rows[:len(selected)], os.Getenv("PATH"))
 
 	byID := map[string]manager.Manager{}
 	for _, m := range o.Managers {

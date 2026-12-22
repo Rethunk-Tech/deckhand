@@ -193,10 +193,18 @@ func TestDuplicateNamesTheFirstOnPathAndMarksTheOther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range rep.Current {
+	// The fixture's paths do not exist, so both rows are ghosts in info.
+	if len(rep.Info) != 2 {
+		t.Fatalf("info = %+v", rep.Info)
+	}
+	for _, r := range rep.Info {
 		if r.Note != "y:claude is first on PATH" || !slices.Contains(r.Flags, "duplicate") || r.Later != (r.Manager == "x") {
 			t.Errorf("%s: %+v", r.Key, r)
 		}
+	}
+	rep, err = report.Collect(t.Context(), report.Options{Managers: []manager.Manager{mk("x", "/b"), mk("y", "/a")}, Now: time.Now(), Filters: []string{"x:claude"}})
+	if err != nil || len(rep.Info) != 1 || !rep.Info[0].Later {
+		t.Errorf("naming the later copy still marks it: %v %+v", err, rep)
 	}
 }
 

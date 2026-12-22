@@ -429,10 +429,19 @@ func (m *Manager) execProgram(line string) string {
 		return ""
 	}
 	f := strings.Fields(strings.TrimLeft(cmd, "-@:+! "))
-	if len(f) == 0 {
-		return ""
+	// Step over a wrapper (env, a shell's -c, exec) to the program it starts.
+	for len(f) > 0 {
+		word := strings.Trim(f[0], `"'`)
+		switch filepath.Base(word) {
+		case "env", "sh", "bash", "exec":
+		default:
+			if !strings.HasPrefix(word, "-") && !strings.Contains(word, "=") {
+				return strings.Replace(word, "%h", m.home, 1)
+			}
+		}
+		f = f[1:]
 	}
-	return strings.Replace(strings.Trim(f[0], `"'`), "%h", m.home, 1)
+	return ""
 }
 
 // service names the deploy script or user unit that makes a binary swap insufficient, else "".

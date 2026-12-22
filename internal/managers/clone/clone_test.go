@@ -320,7 +320,11 @@ func TestServiceMatchesTheWholeProgramPath(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(units, "rgit.service"), []byte(unit), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for bin, want := range map[string]bool{"rgit": true, "rg": false} {
+	wrapped := "[Service]\nExecStart=/usr/bin/env X=1 %h/bin/a\nExecStart=/bin/sh -c 'exec %h/bin/b --x'\n"
+	if err := os.WriteFile(filepath.Join(units, "w.service"), []byte(wrapped), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for bin, want := range map[string]bool{"rgit": true, "rg": false, "a": true, "b": true} {
 		p := manager.Pkg{Paths: map[string]string{bin: filepath.Join(home, "bin", bin)}}
 		if got := clone.New().Service(t.TempDir(), p); (got != "") != want {
 			t.Errorf("service(%s) = %q", bin, got)

@@ -6,6 +6,8 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
 ### Changed
 
 - A cancelled or timed-out command gets SIGTERM before SIGKILL.

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -18,6 +19,13 @@ const Timeout = 2 * time.Minute
 // waitDelay ends the wait for a child that outlives a command and holds its output pipe.
 const waitDelay = 5 * time.Second
 
+// stopGently asks a cancelled command to stop, so a package manager can clean up; WaitDelay kills
+// it if it does not.
+func stopGently(cmd *exec.Cmd) {
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = waitDelay
+}
+
 // Run runs name with args in dir (empty means the current one) with extra env and returns stdout.
 // Stderr joins the error. A non-zero exit is an *exec.ExitError the caller may inspect with errors.As.
 func Run(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {
@@ -26,7 +34,7 @@ func Run(ctx context.Context, dir string, env []string, name string, args ...str
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: argv comes from the managers and the user's own tools config, never from fetched text
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
-	cmd.WaitDelay = waitDelay
+	stopGently(cmd)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
@@ -40,7 +48,7 @@ func Combined(ctx context.Context, dir string, env []string, name string, args .
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: argv comes from the managers and the user's own tools config, never from fetched text
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
-	cmd.WaitDelay = waitDelay
+	stopGently(cmd)
 	out, err := cmd.CombinedOutput()
 	// ErrWaitDelay means the command succeeded and left a child behind.
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {

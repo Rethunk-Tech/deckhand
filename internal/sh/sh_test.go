@@ -18,3 +18,13 @@ func TestRunReturnsWhileAChildHoldsThePipe(t *testing.T) {
 		t.Fatalf("err=%v after %s", err, time.Since(start))
 	}
 }
+
+func TestCancelSendsSIGTERM(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	out, _ := sh.Combined(ctx, "", nil, "sh", "-c", `trap 'echo stopped; exit 1' TERM; while :; do sleep 0.1; done`)
+	if out != "stopped\n" {
+		t.Errorf("out = %q", out)
+	}
+}

@@ -226,7 +226,7 @@ func runHold(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err := hold.Save(path, f); err != nil {
 		return err
 	}
-	warnNoRow(ctx, stderr, pos[0])
+	warnHold(ctx, stderr, pos[0], h.Max)
 	return nil
 }
 
@@ -241,12 +241,32 @@ func checkVersionHold(ctx context.Context, mgr, tool string, qualified bool, ver
 	return refuseUnqualifiedSkipOnly(ctx, qualified, tool)
 }
 
-// warnNoRow warns when a saved hold names nothing installed: likely a typo.
-func warnNoRow(ctx context.Context, stderr io.Writer, name string) {
+// semverShaped reports whether a semver-ordered row can compare against v.
+func semverShaped(v string) bool {
+	v = brewRevisionRE.ReplaceAllString(v, "")
+	_, ok := (manager.Semver{}).Compare(v, v)
+	return ok
+}
+
+// warnHold warns when a saved hold names nothing installed (likely a typo), or caps a row that
+// cannot be ordered against it (only uv rows order PEP 440).
+func warnHold(ctx context.Context, stderr io.Writer, name, capMax string) {
 	detected, _ := registry.Split(registry.All())
-	_, err := report.Collect(ctx, report.Options{Managers: detected, Now: time.Now(), Filters: []string{name}})
+	rep, err := report.Collect(ctx, report.Options{Managers: detected, Now: time.Now(), Filters: []string{name}})
 	if errors.Is(err, report.ErrNoTool) {
 		fmt.Fprintf(stderr, "deckhand: warning: hold saved, but %s matches no current row (%v)\n", name, err)
+		return
+	}
+	if err != nil || capMax == "" || semverShaped(capMax) {
+		return
+	}
+	for _, rows := range [][]report.Row{rep.Actionable, rep.Major, rep.Info, rep.Current} {
+		for _, r := range rows {
+			if r.Manager != "uv" {
+				fmt.Fprintf(stderr, "deckhand: warning: hold saved, but %s cannot be ordered against %s, so it caps nothing there\n", r.Key, capMax)
+				return
+			}
+		}
 	}
 }
 

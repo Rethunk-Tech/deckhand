@@ -254,3 +254,13 @@ func TestTallyEndsOnTheFailures(t *testing.T) {
 		t.Errorf("out = %q", w.String())
 	}
 }
+
+func TestPreviewRunsNothing(t *testing.T) {
+	t.Parallel()
+	f := &finisher{}
+	var w strings.Builder
+	apply.Preview(&w, []manager.Manager{f}, apply.Plan{Todo: []apply.Item{{Row: report.Row{Key: "brew:x", Installed: "1"}, Target: "2"}}}, apply.Options{})
+	if f.runs != 0 || w.String() != "would run brew refresh\nwould update brew:x 1 -> 2\nwould run brew cleanup\n" {
+		t.Errorf("runs=%d out=%q", f.runs, w.String())
+	}
+}

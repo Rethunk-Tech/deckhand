@@ -260,12 +260,15 @@ func skipOnlyIn(rep report.Report) string {
 	return ""
 }
 
-// runApply implements `apply [--major] [[MANAGER:]TOOL...]`.
+// runApply implements `apply [--major] [--dry-run] [[MANAGER:]TOOL...]`.
 func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error) {
 	var o apply.Options
 	var filters []string
+	var dry bool
 	for _, a := range args {
 		switch {
+		case a == "--dry-run":
+			dry = true
 		case a == "--major":
 			o.Major = true
 		case strings.HasPrefix(a, "-"):
@@ -279,11 +282,13 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	if err != nil {
 		return exitError, fmt.Errorf("home dir: %w", err)
 	}
-	release, err := apply.Lock(filepath.Join(home, ".cache", "deckhand", "apply.lock"))
-	if err != nil {
-		return failure(err)
+	if !dry {
+		release, err := apply.Lock(filepath.Join(home, ".cache", "deckhand", "apply.lock"))
+		if err != nil {
+			return failure(err)
+		}
+		defer release()
 	}
-	defer release()
 	hp, err := hold.Path()
 	if err != nil {
 		return exitError, err
@@ -294,12 +299,17 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	}
 	o.Holds = holds
 	detected, _ := registry.Split(registry.All())
-	if err := apply.Prepare(ctx, detected); err != nil {
-		return exitError, err
+	if !dry {
+		if err := apply.Prepare(ctx, detected); err != nil {
+			return exitError, err
+		}
 	}
 	tally := &apply.Tally{W: stdout}
 	stdout = tally
-	stale := apply.Refresh(ctx, stdout, detected, o)
+	var stale int
+	if !dry {
+		stale = apply.Refresh(ctx, stdout, detected, o)
+	}
 	rep, err := report.Collect(ctx, report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters, Major: o.Major})
 	switch {
 	case errors.Is(err, report.ErrNoTool), errors.Is(err, report.ErrNoManager):
@@ -317,6 +327,13 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	}
 	for _, rf := range plan.Refused {
 		fmt.Fprintf(stdout, "%s: %s\n", rf.Row.Key, rf.Reason)
+	}
+	if dry {
+		apply.Preview(stdout, detected, plan, o)
+		if len(plan.Todo) > 0 || len(plan.Refused) > 0 {
+			return exitFailed, nil
+		}
+		return exitOK, nil
 	}
 	failed := stale + apply.Run(ctx, stdout, byID, rep, plan, o)
 	failed += apply.Finish(ctx, stdout, detected, rep, o)

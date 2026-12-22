@@ -368,3 +368,23 @@ func (t *Tally) Summary() {
 		fmt.Fprintf(t.W, "failed: %s\n", strings.Join(t.failed, ", "))
 	}
 }
+
+// Preview prints what an apply would run, without running any of it.
+func Preview(w io.Writer, ms []manager.Manager, plan Plan, o Options) {
+	stage := func(name string, has func(manager.Manager) bool) {
+		for _, m := range ms {
+			if !o.Named && has(m) {
+				fmt.Fprintf(w, "would run %s %s\n", m.ID(), name)
+			}
+		}
+	}
+	stage("refresh", func(m manager.Manager) bool { _, ok := m.(manager.Refresher); return ok })
+	for _, it := range plan.Todo {
+		t := it.Target
+		if t == "" {
+			t = "latest"
+		}
+		fmt.Fprintf(w, "would update %s %s -> %s\n", it.Row.Key, it.Row.Installed, t)
+	}
+	stage("cleanup", func(m manager.Manager) bool { _, ok := m.(manager.Finisher); return ok })
+}

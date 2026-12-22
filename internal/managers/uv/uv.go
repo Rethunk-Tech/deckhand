@@ -390,7 +390,12 @@ func (m *Manager) pythonLatest(ctx context.Context, minor, installed, ceiling st
 	return manager.Pick(m, append(slices.Clone(vs), installed), ceiling), nil
 }
 
-// Finish prunes unreachable cache entries.
+// Finish prunes unreachable cache entries. A live `uv run` or `uvx` holds the cache lock, so
+// that is a skip, after a short wait rather than uv's five minutes.
 func (*Manager) Finish(ctx context.Context) (string, error) {
-	return sh.Combined(ctx, "", nil, "uv", "cache", "prune")
+	out, err := sh.Combined(ctx, "", []string{"UV_LOCK_TIMEOUT=10"}, "uv", "cache", "prune")
+	if err != nil && strings.Contains(out, "waiting for lock") {
+		return out, manager.ErrSkipped
+	}
+	return out, err
 }

@@ -146,6 +146,10 @@ func hostWide(ctx context.Context, w io.Writer, ms []manager.Manager, o Options,
 		stageCtx, cancel := context.WithTimeout(ctx, stageTimeout)
 		out, err := run(stageCtx)
 		cancel()
+		if errors.Is(err, manager.ErrSkipped) {
+			fmt.Fprintf(w, "skipped: %s %s, in use\n", m.ID(), stage)
+			continue
+		}
 		if err != nil {
 			fmt.Fprintf(w, "FAIL %s %s: %v\n%s", m.ID(), stage, err, indent(out))
 			failed++

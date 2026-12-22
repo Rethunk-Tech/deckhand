@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/report"
@@ -111,6 +112,9 @@ func Prepare(ctx context.Context, ms []manager.Manager) error {
 	return errors.Join(errs...)
 }
 
+// stageTimeout bounds one refresh or cleanup, so a hung one cannot hold the apply lock for good.
+const stageTimeout = 15 * time.Minute
+
 // Refresh runs each manager's own update before the report and returns how many failed.
 func Refresh(ctx context.Context, w io.Writer, ms []manager.Manager, o Options) int {
 	return hostWide(ctx, w, ms, o, "refresh", func(m manager.Manager) func(context.Context) (string, error) {
@@ -139,7 +143,9 @@ func hostWide(ctx context.Context, w io.Writer, ms []manager.Manager, o Options,
 		if run == nil || o.Named || ctx.Err() != nil {
 			continue
 		}
-		out, err := run(ctx)
+		stageCtx, cancel := context.WithTimeout(ctx, stageTimeout)
+		out, err := run(stageCtx)
+		cancel()
 		if err != nil {
 			fmt.Fprintf(w, "FAIL %s %s: %v\n%s", m.ID(), stage, err, indent(out))
 			failed++

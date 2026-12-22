@@ -348,24 +348,31 @@ func CheckMove(m manager.Manager, before, after, target string) (string, error) 
 	return after, nil
 }
 
-// Tally passes apply's output through and remembers what failed, so the run can end on it: a
-// consumer that keeps only the tail of the output still sees the failures.
+// Tally passes apply's output through, counts the rows and remembers what failed, so the run can
+// end on both: a consumer that keeps only the tail of the output still sees them.
 type Tally struct {
-	W      io.Writer
-	failed []string
+	W                io.Writer
+	failed           []string
+	updated, skipped int
 }
 
 func (t *Tally) Write(p []byte) (int, error) {
-	if rest, ok := strings.CutPrefix(string(p), "FAIL "); ok {
-		first, _, _ := strings.Cut(rest, "\n")
-		name, _, _ := strings.Cut(first, ": ")
+	first, _, _ := strings.Cut(string(p), "\n")
+	switch {
+	case strings.HasPrefix(first, "FAIL "):
+		name, _, _ := strings.Cut(strings.TrimPrefix(first, "FAIL "), ": ")
 		t.failed = append(t.failed, name)
+	case strings.HasPrefix(first, "ok   ") && strings.Contains(first, " -> "): // a stage line has no arrow
+		t.updated++
+	case strings.HasPrefix(first, "skipped: running "):
+		t.skipped++
 	}
 	return t.W.Write(p)
 }
 
-// Summary prints the closing line, if anything failed.
+// Summary prints `updated N, skipped M` over the rows, then what failed, if anything did.
 func (t *Tally) Summary() {
+	fmt.Fprintf(t.W, "updated %d, skipped %d\n", t.updated, t.skipped)
 	if len(t.failed) > 0 {
 		fmt.Fprintf(t.W, "failed: %s\n", strings.Join(t.failed, ", "))
 	}

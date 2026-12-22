@@ -256,8 +256,11 @@ func TestTallyEndsOnTheFailures(t *testing.T) {
 	tl := &apply.Tally{W: &w}
 	fmt.Fprintf(tl, "FAIL go:gopls: boom\n  log\n")
 	fmt.Fprintf(tl, "ok   uv cleanup\n")
+	fmt.Fprintf(tl, "ok   go:dlv 1.0 -> 1.1\n")
+	fmt.Fprintf(tl, "skipped: running appimage:x\n")
+	fmt.Fprintf(tl, "skipped: uv cleanup, in use\n")
 	tl.Summary()
-	if !strings.HasSuffix(w.String(), "failed: go:gopls\n") {
+	if !strings.HasSuffix(w.String(), "updated 1, skipped 1\nfailed: go:gopls\n") {
 		t.Errorf("out = %q", w.String())
 	}
 }

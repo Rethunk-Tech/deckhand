@@ -10,6 +10,7 @@ Notable changes to `deckhand`. The format follows
 
 - `deckhand apply` with no tool named starts with `brew update` and ends with the brew, Flatpak, uv and npm cleanups; held formulae are pinned around the brew one, and a busy uv cache is skipped.
 - `deckhand apply --dry-run` lists what an apply would run.
+- Every apply ends with `updated N, skipped M` (before the `failed:` line).
 - `--json` marks the later-on-PATH side of a duplicate with `later`.
 
 ### Fixed

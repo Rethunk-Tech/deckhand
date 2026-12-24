@@ -90,6 +90,23 @@ func TestPinAndRestoreKeepThePriorSetExactly(t *testing.T) {
 	}
 }
 
+func TestRestoreLeavesPinsWhenRecordIsDamaged(t *testing.T) {
+	pins := fakeBrew(t, "mine\n")
+	state := filepath.Join(os.Getenv("HOME"), ".local", "state", "deckhand", "brew-pins.json")
+	if err := os.MkdirAll(filepath.Dir(state), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := brew.New().Restore(t.Context()); err == nil {
+		t.Fatal("a damaged record must error")
+	}
+	if got := readPins(t, pins); got != "mine" {
+		t.Errorf("pins after damaged restore = %s", got)
+	}
+}
+
 func TestUpgradeSkipsInstallCleanup(t *testing.T) {
 	fakeBrew(t, "")
 	script := "#!/bin/sh\necho \"cleanup=$HOMEBREW_NO_INSTALL_CLEANUP\"\n"

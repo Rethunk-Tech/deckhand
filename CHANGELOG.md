@@ -20,6 +20,7 @@ Notable changes to `deckhand`. The format follows
 - Unowned skips binaries under the Android SDK root android actually uses (`ANDROID_HOME` / `ANDROID_SDK_ROOT`).
 - `dnf check-update` is bounded to five minutes so a lock or mirror stall cannot hang the report.
 - Flatpak names a custom installation with `--installation=NAME` instead of `--NAME`.
+- A damaged brew pin record errors on restore and leaves the user's pins untouched.
 
 ### Added
 

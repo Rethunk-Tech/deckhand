@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	semverish "github.com/Rethunk-Tech/go-semverish"
+	"github.com/Rethunk-Tech/go-safefs"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
@@ -328,15 +329,20 @@ type pinState struct {
 
 // recorded reads the state file: stale is true when a run recorded pins it never restored.
 func (m *Manager) recorded() (prior []string, stale bool) {
+	prior, stale, _ = m.parseRecord()
+	return prior, stale
+}
+
+func (m *Manager) parseRecord() (prior []string, stale bool, err error) {
 	b, err := os.ReadFile(m.state)
 	if err != nil {
-		return nil, false
+		return nil, false, nil
 	}
 	var st pinState
 	if json.Unmarshal(b, &st) != nil {
-		return nil, true
+		return nil, true, fmt.Errorf("parse brew pin record %s", m.state)
 	}
-	return st.Prior, true
+	return st.Prior, true, nil
 }
 
 func (m *Manager) pinned(ctx context.Context) ([]string, error) {
@@ -364,7 +370,7 @@ func (m *Manager) Pin(ctx context.Context, names []string) error {
 	if err := os.MkdirAll(filepath.Dir(m.state), 0o750); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(m.state), err)
 	}
-	if err := os.WriteFile(m.state, b, 0o600); err != nil {
+	if err := safefs.WriteFileAtomic(m.state, b, 0o600); err != nil {
 		return fmt.Errorf("record pins: %w", err)
 	}
 	if todo := without(names, cur); len(todo) > 0 {
@@ -377,7 +383,10 @@ func (m *Manager) Pin(ctx context.Context, names []string) error {
 
 // Restore makes the pin set equal the recorded one, then drops the record; with no record it does nothing.
 func (m *Manager) Restore(ctx context.Context) error {
-	prior, stale := m.recorded()
+	prior, stale, err := m.parseRecord()
+	if err != nil {
+		return err
+	}
 	if !stale {
 		return nil
 	}

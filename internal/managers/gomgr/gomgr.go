@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	httpkit "github.com/Rethunk-Tech/go-httpkit"
 	semverish "github.com/Rethunk-Tech/go-semverish"
@@ -34,6 +35,7 @@ const maxProbe = 8
 // Manager is the go install manager.
 type Manager struct {
 	cache manager.Cache
+	env   sync.Map
 }
 
 // New returns the manager.
@@ -46,25 +48,31 @@ func (*Manager) ID() string { return "go" }
 func (*Manager) Detect() bool { _, err := exec.LookPath("go"); return err == nil }
 
 // Prefixes lists the install dir.
-func (*Manager) Prefixes() []string {
-	d, _ := binDir(context.Background())
+func (m *Manager) Prefixes() []string {
+	d, _ := m.binDir(context.Background())
 	return []string{d}
 }
 
 // Run from / so a module's go and toolchain lines never change the host answer.
-func goEnv(ctx context.Context, key string) string {
+func (m *Manager) goEnv(ctx context.Context, key string) string {
+	if v, ok := m.env.Load(key); ok {
+		return v.(string)
+	}
 	out, err := sh.Run(ctx, "/", nil, "go", "env", key)
 	if err != nil {
-		return ""
+		out = ""
+	} else {
+		out = strings.TrimSpace(out)
 	}
-	return strings.TrimSpace(out)
+	actual, _ := m.env.LoadOrStore(key, out)
+	return actual.(string)
 }
 
-func binDir(ctx context.Context) (string, error) {
-	if d := goEnv(ctx, "GOBIN"); d != "" {
+func (m *Manager) binDir(ctx context.Context) (string, error) {
+	if d := m.goEnv(ctx, "GOBIN"); d != "" {
 		return d, nil
 	}
-	gp := goEnv(ctx, "GOPATH")
+	gp := m.goEnv(ctx, "GOPATH")
 	if gp == "" {
 		return "", errors.New("go env reports no GOPATH")
 	}
@@ -73,8 +81,8 @@ func binDir(ctx context.Context) (string, error) {
 
 // Installed reads build info from every file in GOBIN, grouped by module. A file that is not a Go
 // binary is left for the unowned report.
-func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
-	dir, err := binDir(ctx)
+func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
+	dir, err := m.binDir(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -178,8 +186,8 @@ func escape(mod string) string {
 	return b.String()
 }
 
-func private(ctx context.Context, mod string) bool {
-	return module.MatchPrefixPatterns(goEnv(ctx, "GONOPROXY"), mod)
+func (m *Manager) private(ctx context.Context, mod string) bool {
+	return module.MatchPrefixPatterns(m.goEnv(ctx, "GONOPROXY"), mod)
 }
 
 // moduleTags keeps clone tags that belong to mod: a nested module only those
@@ -213,7 +221,7 @@ func moduleTags(mod string, tags []string) []string {
 func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (manager.Release, error) {
 	base, cur := splitMajor(p.Name)
 	keepPre := manager.IsPrerelease(p.Version)
-	if private(ctx, p.Name) {
+	if m.private(ctx, p.Name) {
 		dir, ok := gitclone.ForModule(p.Name)
 		if !ok {
 			return manager.Release{Flags: []string{"untracked"}, Note: "private module with no clone"}, nil

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -61,9 +60,7 @@ func (c *cache) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	c.prune.Do(func() { c.pruneIdle(time.Now()) })
 	k := c.key(req)
-	meta, _ := os.ReadFile(k + ".meta") //nolint:gosec // k is a hash under our cache dir
-	etag, lastMod, _ := strings.Cut(string(meta), "\n")
-	lastMod, _, _ = strings.Cut(lastMod, "\n") // an entry written by a newer layout may carry more lines
+	etag, lastMod, stored := load(k)
 	if etag != "" || lastMod != "" {
 		req = req.Clone(req.Context())
 		if etag != "" {
@@ -79,22 +76,15 @@ func (c *cache) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	switch resp.StatusCode {
 	case http.StatusNotModified:
-		body, rerr := os.ReadFile(k + ".body") //nolint:gosec // k is a hash under our cache dir
-		if rerr != nil {
-			// Meta without a body: drop it and fetch whole.
-			_ = os.Remove(k + ".meta")
-			_ = resp.Body.Close()
-			req.Header.Del("If-None-Match")
-			req.Header.Del("If-Modified-Since")
-			return c.base.RoundTrip(req)
+		if etag == "" && lastMod == "" { // the caller's own conditional request
+			return resp, nil
 		}
 		_ = resp.Body.Close()
 		now := time.Now()
-		_ = os.Chtimes(k+".body", now, now)
-		_ = os.Chtimes(k+".meta", now, now)
+		_ = os.Chtimes(k, now, now)
 		resp.StatusCode, resp.Status = http.StatusOK, "200 OK"
-		resp.Body = io.NopCloser(bytes.NewReader(body))
-		resp.ContentLength = int64(len(body))
+		resp.Body = io.NopCloser(bytes.NewReader(stored))
+		resp.ContentLength = int64(len(stored))
 		resp.Header.Del("Content-Encoding")
 		return resp, nil
 	case http.StatusOK:
@@ -116,26 +106,39 @@ func (c *cache) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		_ = resp.Body.Close()
 		resp.Body = io.NopCloser(bytes.NewReader(body))
-		c.store(k, et+"\n"+lm, body)
+		c.store(k, et, lm, body)
 		return resp, nil
 	}
 	return resp, nil
 }
 
-// store writes body before meta, each by rename, so a reader never pairs new meta with an old body.
-// Best effort: a failure only costs the next run a full download.
-func (c *cache) store(k, meta string, body []byte) {
+// load reads an entry: the ETag line, the Last-Modified line, then the body. All are empty when
+// there is no entry.
+func load(k string) (etag, lastMod string, body []byte) {
+	b, err := os.ReadFile(k) //nolint:gosec // k is a hash under our cache dir
+	if err != nil {
+		return "", "", nil
+	}
+	et, rest, ok := bytes.Cut(b, []byte("\n"))
+	lm, body, ok2 := bytes.Cut(rest, []byte("\n"))
+	if !ok || !ok2 {
+		return "", "", nil
+	}
+	return string(et), string(lm), body
+}
+
+// store writes the validators and the body as one file by rename, so two runs storing at once can
+// never pair one's ETag with the other's body. Best effort: a failure only costs the next run a
+// full download.
+func (c *cache) store(k, etag, lastMod string, body []byte) {
 	if os.MkdirAll(c.dir, 0o700) != nil {
 		return
 	}
-	_ = os.Remove(k + ".meta")
-	if safefs.WriteStreamNoSync(k+".body", 0o600, func(w io.Writer) error {
+	_ = safefs.WriteStreamNoSync(k, 0o600, func(w io.Writer) error {
+		if _, err := io.WriteString(w, etag+"\n"+lastMod+"\n"); err != nil {
+			return err
+		}
 		_, err := w.Write(body)
 		return err
-	}) == nil {
-		_ = safefs.WriteStreamNoSync(k+".meta", 0o600, func(w io.Writer) error {
-			_, err := io.WriteString(w, meta)
-			return err
-		})
-	}
+	})
 }

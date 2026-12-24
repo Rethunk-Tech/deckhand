@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 )
@@ -123,7 +125,7 @@ func TestCacheServesStoredBodyOnLastModified(t *testing.T) {
 	}
 }
 
-func TestCacheRefetchesWhenMetaHasNoBody(t *testing.T) {
+func TestCacheRefetchesADamagedEntry(t *testing.T) {
 	t.Parallel()
 	full := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -147,9 +149,7 @@ func TestCacheRefetchesWhenMetaHasNoBody(t *testing.T) {
 	_ = resp.Body.Close()
 	ents, _ := os.ReadDir(dir)
 	for _, e := range ents {
-		if filepath.Ext(e.Name()) == ".body" {
-			_ = os.Remove(filepath.Join(dir, e.Name()))
-		}
+		_ = os.WriteFile(filepath.Join(dir, e.Name()), []byte("cut short"), 0o600)
 	}
 	resp, err = hc.Do(req)
 	if err != nil {
@@ -160,6 +160,25 @@ func TestCacheRefetchesWhenMetaHasNoBody(t *testing.T) {
 	if string(b) != "index" || full != 2 {
 		t.Fatalf("got %q full %d", b, full)
 	}
+}
+
+func TestConcurrentStoresNeverMixTwoResponses(t *testing.T) {
+	t.Parallel()
+	c := &cache{dir: t.TempDir()}
+	k := filepath.Join(c.dir, "k")
+	var wg sync.WaitGroup
+	for i := range 8 {
+		v := strconv.Itoa(i)
+		wg.Go(func() {
+			for range 50 {
+				c.store(k, v, "", []byte("line\n"+v))
+				if etag, _, body := load(k); string(body) != "line\n"+etag {
+					t.Errorf("etag %q with body %q", etag, body)
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestPruneIdleKeepsRecentlyUsed(t *testing.T) {

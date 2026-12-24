@@ -25,6 +25,7 @@ Notable changes to `deckhand`. The format follows
 - An AppImage listed as Not specified still reports a pending GearLever update.
 - Self-tool and AppImage latest commands keep prerelease suffixes and ignore ANSI styling.
 - GearLever's AppImage folder expands only a leading ~/.
+- GitHub lookups take the gh keyring token once, bounded like other commands.
 
 ### Added
 

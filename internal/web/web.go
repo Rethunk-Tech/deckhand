@@ -5,11 +5,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	httpkit "github.com/Rethunk-Tech/go-httpkit"
+
+	"github.com/Rethunk-Tech/deckhand/internal/sh"
 )
 
 var client = &http.Client{
@@ -56,17 +58,20 @@ func Text(ctx context.Context, url string) (string, error) {
 // GitHubAuth returns a Bearer header from gh, or empty: the keyring login first, since a
 // GITHUB_TOKEN in the env is often narrower (no read:packages), then whatever gh serves.
 // The unauthenticated API allows 60 calls an hour, which a few reports exhaust.
+var githubAuthOnce sync.Once
+var githubAuth string
+
 func GitHubAuth(ctx context.Context) string {
-	for _, env := range [][]string{{"GITHUB_TOKEN=", "GH_TOKEN="}, nil} {
-		cmd := exec.CommandContext(ctx, "gh", "auth", "token")
-		if env != nil {
-			cmd.Env = append(cmd.Environ(), env...)
+	githubAuthOnce.Do(func() {
+		for _, env := range [][]string{{"GITHUB_TOKEN=", "GH_TOKEN="}, nil} {
+			out, err := sh.Run(ctx, "", env, "gh", "auth", "token")
+			if err == nil && strings.TrimSpace(out) != "" {
+				githubAuth = "Bearer " + strings.TrimSpace(out)
+				return
+			}
 		}
-		if out, err := cmd.Output(); err == nil && strings.TrimSpace(string(out)) != "" {
-			return "Bearer " + strings.TrimSpace(string(out))
-		}
-	}
-	return ""
+	})
+	return githubAuth
 }
 
 // TextFollowing is Text that also returns the first redirect's target, for a URL whose redirect

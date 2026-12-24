@@ -78,6 +78,78 @@ func TestTextReadsPastTheOld16MiBCap(t *testing.T) {
 	}
 }
 
+func TestCacheServesStoredBodyOnLastModified(t *testing.T) {
+	t.Parallel()
+	full, cond := 0, 0
+	const lm = "Wed, 21 Oct 2015 07:28:00 GMT"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-Modified-Since") == lm {
+			cond++
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		full++
+		w.Header().Set("Last-Modified", lm)
+		_, _ = io.WriteString(w, "stamp")
+	}))
+	defer srv.Close()
+	hc := &http.Client{Transport: &cache{dir: t.TempDir(), base: http.DefaultTransport}}
+	for range 2 {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
+		resp, err := hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || string(b) != "stamp" {
+			t.Fatalf("got %d %q", resp.StatusCode, b)
+		}
+	}
+	if full != 1 || cond != 1 {
+		t.Errorf("full %d cond %d", full, cond)
+	}
+}
+
+func TestCacheRefetchesWhenMetaHasNoBody(t *testing.T) {
+	t.Parallel()
+	full := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		full++
+		w.Header().Set("ETag", `"v1"`)
+		_, _ = io.WriteString(w, "index")
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	hc := &http.Client{Transport: &cache{dir: dir, base: http.DefaultTransport}}
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		if filepath.Ext(e.Name()) == ".body" {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+	resp, err = hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if string(b) != "index" || full != 2 {
+		t.Fatalf("got %q full %d", b, full)
+	}
+}
+
 func TestPruneIdleKeepsRecentlyUsed(t *testing.T) {
 	t.Parallel()
 	c := &cache{dir: t.TempDir()}

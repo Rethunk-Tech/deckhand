@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Rethunk-Tech/go-safefs"
 )
 
 // idle is how long an entry may go unused before it is removed: a tool or manager that is gone
@@ -124,25 +126,13 @@ func (c *cache) store(k, meta string, body []byte) {
 		return
 	}
 	_ = os.Remove(k + ".meta")
-	if writeAtomic(k+".body", body) == nil {
-		_ = writeAtomic(k+".meta", []byte(meta))
-	}
-}
-
-func writeAtomic(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
+	if safefs.WriteStreamNoSync(k+".body", 0o600, func(w io.Writer) error {
+		_, err := w.Write(body)
 		return err
+	}) == nil {
+		_ = safefs.WriteStreamNoSync(k+".meta", 0o600, func(w io.Writer) error {
+			_, err := io.WriteString(w, meta)
+			return err
+		})
 	}
-	_, werr := f.Write(data)
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr == nil {
-		werr = os.Rename(f.Name(), path)
-	}
-	if werr != nil {
-		_ = os.Remove(f.Name())
-	}
-	return werr
 }

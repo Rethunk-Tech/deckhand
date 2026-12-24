@@ -50,6 +50,7 @@ func TestInstallPathMovesTheMajorSuffix(t *testing.T) {
 		{"github.com/a/b/cmd/x", "github.com/a/b", "v1.2.0", "github.com/a/b/cmd/x"},
 		{"github.com/a/b/cmd/x", "github.com/a/b", "v2.0.0", "github.com/a/b/v2/cmd/x"},
 		{"github.com/a/b/v2/cmd/x", "github.com/a/b/v2", "v3.1.0", "github.com/a/b/v3/cmd/x"},
+		{"gopkg.in/x.v3/cmd/y", "gopkg.in/x.v3", "v3.1.0", "gopkg.in/x.v3/cmd/y"},
 	} {
 		if got := gomgr.InstallPath(c.main, c.mod, c.target); got != c.want {
 			t.Errorf("InstallPath(%s) = %s, want %s", c.target, got, c.want)

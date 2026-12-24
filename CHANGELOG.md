@@ -12,6 +12,7 @@ Notable changes to `deckhand`. The format follows
 - A nested private Go module is judged against its `<subdir>/` tags, not the clone root's.
 - A private Go module installed on a prerelease is offered a newer prerelease tag.
 - A `+incompatible` Go module version is ignored unless that is what is installed.
+- A `gopkg.in` install path is left unchanged (no extra `/vN`).
 
 ### Added
 

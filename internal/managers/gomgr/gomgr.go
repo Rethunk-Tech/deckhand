@@ -341,6 +341,9 @@ func dropRetracted(ctx context.Context, mod string, vs []string) []string {
 
 // InstallPath is the main package's path with the module's /vN suffix moved to target's major.
 func InstallPath(mainPkg, mod, target string) string {
+	if strings.HasPrefix(mod, "gopkg.in/") {
+		return mainPkg
+	}
 	base, _ := splitMajor(mod)
 	rest := strings.TrimPrefix(mainPkg, mod)
 	n := 1

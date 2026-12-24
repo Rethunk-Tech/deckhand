@@ -150,10 +150,7 @@ func ownedByMe(path string) bool {
 
 // Latest reads the registry like bun does.
 func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (manager.Release, error) {
-	pj := npmreg.Read(p.Meta["pkgjson"])
-	rc := npmreg.Files(m.home, p.Meta["prefix"])
-	reg := npmreg.RegistryFor(pj, p.Name, rc...)
-	return npmreg.Release(ctx, &m.cache, reg, npmreg.Auth(ctx, reg, rc...), p.Name, p.Version, ceiling)
+	return npmreg.Lookup(ctx, &m.cache, m.home, p.Meta["prefix"], p, ceiling)
 }
 
 // Update runs `npm i -g --prefix DIR NAME@X`. A package from another registry than npmjs
@@ -166,13 +163,17 @@ func (m *Manager) Update(ctx context.Context, p manager.Pkg, target string) (str
 	args := []string{"i", "-g", "--prefix", p.Meta["prefix"]}
 	rc := npmreg.Files(m.home, p.Meta["prefix"])
 	reg := npmreg.RegistryFor(npmreg.Read(p.Meta["pkgjson"]), p.Name, rc...)
-	if scope, _, ok := strings.Cut(p.Name, "/"); ok && reg != "https://registry.npmjs.org" {
-		f, err := scopedUserconfig(m.home, scope, reg, npmreg.Auth(ctx, reg, rc...))
-		if err != nil {
-			return "", err
+	if reg != "https://registry.npmjs.org" {
+		if scope, _, ok := strings.Cut(p.Name, "/"); ok {
+			f, err := scopedUserconfig(m.home, scope, reg, npmreg.Auth(ctx, reg, rc...))
+			if err != nil {
+				return "", err
+			}
+			defer func() { _ = os.Remove(f) }()
+			args = append(args, "--userconfig", f)
+		} else {
+			args = append(args, "--registry", reg)
 		}
-		defer func() { _ = os.Remove(f) }()
-		args = append(args, "--userconfig", f)
 	}
 	return sh.Combined(ctx, "", nil, "npm", append(args, p.Name+"@"+target)...)
 }

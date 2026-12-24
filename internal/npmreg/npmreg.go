@@ -119,6 +119,14 @@ type packument struct {
 	Versions map[string]json.RawMessage `json:"versions"`
 }
 
+// Lookup reads package.json and npmrc, then Release.
+func Lookup(ctx context.Context, cache *manager.Cache, home, prefix string, p manager.Pkg, ceiling string) (manager.Release, error) {
+	pj := Read(p.Meta["pkgjson"])
+	rc := Files(home, prefix)
+	reg := RegistryFor(pj, p.Name, rc...)
+	return Release(ctx, cache, reg, Auth(ctx, reg, rc...), p.Name, p.Version, ceiling)
+}
+
 // Release reads the registry's version list for name, capped at dist-tags.latest, without
 // prereleases unless installed is one, and picks within ceiling. cache memoises the list.
 func Release(ctx context.Context, cache *manager.Cache, reg, auth, name, installed, ceiling string) (manager.Release, error) {

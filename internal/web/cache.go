@@ -42,11 +42,11 @@ func (c *cache) pruneIdle(now time.Time) {
 }
 
 func defaultCacheDir() string {
-	d, err := os.UserCacheDir()
+	h, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(d, "deckhand", "http")
+	return filepath.Join(h, ".cache", "deckhand", "http")
 }
 
 // key covers the headers that change the answer, so one token's private body never serves another.

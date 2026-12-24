@@ -27,6 +27,7 @@ Notable changes to `deckhand`. The format follows
 - GearLever's AppImage folder expands only a leading ~/.
 - GitHub lookups take the gh keyring token once, bounded like other commands.
 - Web lookups and the HTTP cache share a 32 MiB body limit, and a larger cached response is passed through whole.
+- The HTTP and AppImage SHA-1 caches stay under ~/.cache/deckhand even when XDG_CACHE_HOME is set.
 
 ### Added
 

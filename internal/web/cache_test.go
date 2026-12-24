@@ -11,6 +11,18 @@ import (
 	"time"
 )
 
+func TestDefaultCacheDirIgnoresXDGCacheHome(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	h, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(h, ".cache", "deckhand", "http")
+	if got := defaultCacheDir(); got != want {
+		t.Errorf("defaultCacheDir = %q", got)
+	}
+}
+
 func TestCacheServesStoredBodyOn304(t *testing.T) {
 	t.Parallel()
 	full, cond := 0, 0

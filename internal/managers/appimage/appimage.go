@@ -37,8 +37,8 @@ func New() *Manager {
 	h, _ := os.UserHomeDir()
 	dir, _ := tools.Dir()
 	cache := ""
-	if c, err := os.UserCacheDir(); err == nil {
-		cache = filepath.Join(c, "deckhand", "appimage-sha1")
+	if h != "" {
+		cache = filepath.Join(h, ".cache", "deckhand", "appimage-sha1")
 	}
 	return &Manager{dir: dir, cache: cache, roots: []string{
 		filepath.Join(h, ".local", "share", "flatpak", "app", app), filepath.Join("/var/lib/flatpak/app", app),

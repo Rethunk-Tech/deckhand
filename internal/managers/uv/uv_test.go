@@ -94,9 +94,19 @@ func TestUpdateArgsRebuildEveryReceiptRequirement(t *testing.T) {
 	}
 }
 
+func TestParseBinsFollowUVToolBinDir(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("UV_TOOL_BIN_DIR", bin)
+	pkgs := uv.New().Parse("ruff v0.1.0\n- ruff\n")
+	if pkgs[0].Paths["ruff"] != filepath.Join(bin, "ruff") {
+		t.Fatalf("path = %s", pkgs[0].Paths["ruff"])
+	}
+}
+
 func TestParseFlagsPackagesAnEnabledUserUnitUpgrades(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	dir := filepath.Join(home, ".config", "systemd", "user")
 	if err := os.MkdirAll(filepath.Join(dir, "timers.target.wants"), 0o750); err != nil {
 		t.Fatal(err)

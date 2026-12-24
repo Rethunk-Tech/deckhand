@@ -25,12 +25,7 @@ type Manager struct {
 
 // New returns the manager rooted at CARGO_HOME or ~/.cargo.
 func New() *Manager {
-	home := os.Getenv("CARGO_HOME")
-	if home == "" {
-		h, _ := os.UserHomeDir()
-		home = filepath.Join(h, ".cargo")
-	}
-	return &Manager{home: home}
+	return &Manager{home: manager.CargoHome()}
 }
 
 // ID is the manager id used in MANAGER: and JSON.
@@ -39,8 +34,14 @@ func (*Manager) ID() string { return "cargo" }
 // Detect reports whether cargo is on PATH.
 func (*Manager) Detect() bool { _, err := exec.LookPath("cargo"); return err == nil }
 
-// Prefixes lists cargo's tree.
-func (m *Manager) Prefixes() []string { return []string{m.home} }
+// Prefixes lists cargo's tree (home and a distinct install root).
+func (m *Manager) Prefixes() []string {
+	r := manager.CargoInstallRoot()
+	if r == m.home {
+		return []string{m.home}
+	}
+	return []string{m.home, r}
+}
 
 // Installed parses `cargo install --list`.
 func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
@@ -63,7 +64,7 @@ func (m *Manager) Parse(out string) []manager.Pkg {
 				b := strings.TrimSpace(line)
 				p := &pkgs[len(pkgs)-1]
 				p.Bins = append(p.Bins, b)
-				p.Paths[b] = filepath.Join(m.home, "bin", b)
+				p.Paths[b] = filepath.Join(manager.CargoInstallRoot(), "bin", b)
 			}
 			continue
 		}

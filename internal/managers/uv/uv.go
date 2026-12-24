@@ -42,8 +42,12 @@ func (*Manager) ID() string { return "uv" }
 func (*Manager) Detect() bool { _, err := exec.LookPath("uv"); return err == nil }
 
 // Prefixes lists uv's tool tree.
-func (m *Manager) Prefixes() []string {
-	return []string{filepath.Join(m.home, ".local", "share", "uv")}
+func (*Manager) Prefixes() []string {
+	a, b := filepath.Dir(manager.UVToolDir()), filepath.Dir(manager.UVPythonInstallDir())
+	if a == b {
+		return []string{a}
+	}
+	return []string{a, b}
 }
 
 // Compare orders PEP 440 versions.
@@ -79,22 +83,30 @@ var headRE = regexp.MustCompile(`^(\S+) v(\S+)(?: \[required:\s*(.*)\])?$`)
 // Parse reads the list: "name vX [required: SPEC]" then "- bin" lines.
 func (m *Manager) Parse(out string) []manager.Pkg {
 	recorded := m.recorded()
-	units := m.upgradeUnits()
+	units, allUnit := m.upgradeUnits()
 	var pkgs []manager.Pkg
-	for line := range strings.Lines(out) {
-		line = strings.TrimRight(line, "\n")
+	own := false
+	lines := strings.Split(out, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimRight(lines[i], "\r")
 		if b, ok := strings.CutPrefix(line, "- "); ok {
-			if len(pkgs) > 0 {
+			if own && len(pkgs) > 0 {
 				p := &pkgs[len(pkgs)-1]
 				p.Bins = append(p.Bins, b)
-				p.Paths[b] = filepath.Join(m.home, ".local", "bin", b)
+				p.Paths[b] = filepath.Join(manager.UVToolBinDir(), b)
 			}
 			continue
 		}
+		if strings.Contains(line, "[required:") && !strings.Contains(line, "]") && i+1 < len(lines) {
+			i++
+			line += strings.TrimSpace(lines[i])
+		}
 		mm := headRE.FindStringSubmatch(line)
 		if mm == nil {
+			own = false
 			continue
 		}
+		own = true
 		p := manager.Pkg{Name: mm[1], Version: mm[2], Paths: map[string]string{}, Meta: map[string]string{"spec": mm[3]}}
 		p.Meta["ghost_fix"] = "uv tool install --force " + p.Name
 		switch {
@@ -105,11 +117,12 @@ func (m *Manager) Parse(out string) []manager.Pkg {
 			p.Flags = append(p.Flags, "pinned")
 			p.Note = fmt.Sprintf("specifier %q not written by deckhand; reinstall: uv tool install -U %s", mm[3], p.Name)
 		}
-		if u := units[p.Name]; u != "" {
+		u := units[p.Name]
+		if u == "" {
+			u = allUnit
+		}
+		if u != "" {
 			p.Flags = append(p.Flags, "self")
-			if p.Meta == nil {
-				p.Meta = map[string]string{}
-			}
 			p.Meta["info_latest"] = "1"
 			p.Note = u + " upgrades it"
 		}
@@ -118,18 +131,20 @@ func (m *Manager) Parse(out string) []manager.Pkg {
 	return pkgs
 }
 
-var upgradeRE = regexp.MustCompile(`(?m)^ExecStart=\S*uv\s+tool\s+upgrade\s+(\S+)\s*$`)
-
 // upgradeUnits maps each package that an enabled user service upgrades with `uv tool upgrade` to
-// that unit's name. A service counts when it is enabled itself or an enabled timer of the same name
-// triggers it.
-func (m *Manager) upgradeUnits() map[string]string {
-	dir := filepath.Join(m.home, ".config", "systemd", "user")
+// that unit's name. allUnit is set when a unit runs `uv tool upgrade --all`.
+func (*Manager) upgradeUnits() (map[string]string, string) {
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		return nil, ""
+	}
+	dir := filepath.Join(cfg, "systemd", "user")
 	enabled := func(unit string) bool {
 		hits, _ := filepath.Glob(filepath.Join(dir, "*.wants", unit))
 		return len(hits) > 0
 	}
 	out := map[string]string{}
+	var allUnit string
 	svcs, _ := filepath.Glob(filepath.Join(dir, "*.service"))
 	for _, svc := range svcs {
 		base := strings.TrimSuffix(filepath.Base(svc), ".service")
@@ -147,11 +162,59 @@ func (m *Manager) upgradeUnits() map[string]string {
 		if err != nil {
 			continue
 		}
-		for _, mm := range upgradeRE.FindAllStringSubmatch(string(b), -1) {
-			out[mm[1]] = unit
+		for line := range strings.Lines(string(b)) {
+			cmd, ok := strings.CutPrefix(strings.TrimSpace(line), "ExecStart=")
+			if !ok {
+				continue
+			}
+			all, names := parseUpgrade(cmd)
+			if all {
+				allUnit = unit
+			}
+			for _, n := range names {
+				out[n] = unit
+			}
 		}
 	}
-	return out
+	return out, allUnit
+}
+
+func parseUpgrade(cmd string) (all bool, names []string) {
+	s := strings.TrimSpace(cmd)
+	for _, wrap := range []string{" -c ", " -lc "} {
+		if i := strings.Index(s, wrap); i >= 0 {
+			s = strings.Trim(strings.TrimSpace(s[i+len(wrap):]), `"'`)
+			break
+		}
+	}
+	fields := strings.Fields(s)
+	i := 0
+	if i < len(fields) && (fields[i] == "env" || strings.HasSuffix(fields[i], "/env")) {
+		i++
+		for i < len(fields) && strings.Contains(fields[i], "=") {
+			i++
+		}
+	}
+	if i >= len(fields) {
+		return false, nil
+	}
+	if bin := fields[i]; bin != "uv" && !strings.HasSuffix(bin, "/uv") {
+		return false, nil
+	}
+	i++
+	if i+1 >= len(fields) || fields[i] != "tool" || fields[i+1] != "upgrade" {
+		return false, nil
+	}
+	for _, a := range fields[i+2:] {
+		switch {
+		case a == "--all":
+			all = true
+		case strings.HasPrefix(a, "-"):
+		default:
+			names = append(names, a)
+		}
+	}
+	return all, names
 }
 
 func (m *Manager) recorded() map[string]string {
@@ -224,7 +287,7 @@ type receipt struct {
 // overall is the highest release overall; a major ceiling becomes a range, a hold an exact pin.
 func (m *Manager) UpdateArgs(p manager.Pkg, target, overall string) ([]string, error) {
 	var rc receipt
-	b, err := os.ReadFile(filepath.Join(m.home, ".local", "share", "uv", "tools", p.Name, "uv-receipt.toml"))
+	b, err := os.ReadFile(filepath.Join(manager.UVToolDir(), p.Name, "uv-receipt.toml"))
 	if err != nil {
 		return nil, fmt.Errorf("read receipt of %s: %w", p.Name, err)
 	}
@@ -346,7 +409,7 @@ func (m *Manager) pythons(ctx context.Context) []manager.Pkg {
 	if err != nil {
 		return nil
 	}
-	root := filepath.Join(m.home, ".local", "share", "uv", "python") + string(os.PathSeparator)
+	root := manager.UVPythonInstallDir() + string(os.PathSeparator)
 	var pkgs []manager.Pkg
 	seen := map[string]bool{}
 	for _, e := range es {
@@ -364,7 +427,7 @@ func (m *Manager) pythons(ctx context.Context) []manager.Pkg {
 		seen[minor] = true
 		name := "python" + minor
 		p := manager.Pkg{Name: name, Version: e.Version, Meta: map[string]string{"python": minor}, Paths: map[string]string{}}
-		if link := filepath.Join(m.home, ".local", "bin", name); lexists(link) {
+		if link := filepath.Join(manager.UVToolBinDir(), name); lexists(link) {
 			p.Bins = []string{name}
 			p.Paths[name] = link
 		}

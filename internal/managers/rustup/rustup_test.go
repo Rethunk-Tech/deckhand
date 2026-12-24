@@ -2,6 +2,7 @@ package rustup_test
 
 import (
 	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/managers/rustup"
@@ -40,6 +41,16 @@ func TestLowercaseCheckAndFailedCheck(t *testing.T) {
 	}
 	if p := pkgs[1]; len(p.Flags) != 1 || p.Flags[0] != "pinned" {
 		t.Errorf("version toolchain = %+v", p)
+	}
+}
+
+func TestRustupBinFollowsCargoHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CARGO_HOME", home)
+	chk := rustup.ParseCheck("rustup - up to date : 1.29.4\n")
+	pkgs := rustup.New().Build("", chk)
+	if pkgs[0].Paths["rustup"] != filepath.Join(home, "bin", "rustup") {
+		t.Fatalf("path = %s", pkgs[0].Paths["rustup"])
 	}
 }
 

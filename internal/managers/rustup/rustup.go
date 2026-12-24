@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -20,13 +19,11 @@ const hostSuffix = "-x86_64-unknown-linux-gnu"
 // Manager is the rustup manager.
 type Manager struct {
 	manager.Judge
-	home string
 }
 
-// New returns the manager rooted at the user's home.
+// New returns the manager rooted at RUSTUP_HOME.
 func New() *Manager {
-	h, _ := os.UserHomeDir()
-	return &Manager{home: h}
+	return &Manager{}
 }
 
 // ID is the manager id used in MANAGER: and JSON.
@@ -35,8 +32,8 @@ func (*Manager) ID() string { return "rustup" }
 // Detect reports whether rustup is on PATH.
 func (*Manager) Detect() bool { _, err := exec.LookPath("rustup"); return err == nil }
 
-// Prefixes lists rustup's toolchain tree; the proxies in ~/.cargo/bin fall under cargo's.
-func (m *Manager) Prefixes() []string { return []string{filepath.Join(m.home, ".rustup")} }
+// Prefixes lists rustup's toolchain tree; the proxies in cargo's bin fall under cargo's.
+func (*Manager) Prefixes() []string { return []string{manager.RustupHome()} }
 
 var checkRE = regexp.MustCompile(`(?i)^(\S+) - (up to date|update available)\s*: (\S+)(?: \([^)]*\))?(?: -> (\S+))?`)
 
@@ -115,7 +112,7 @@ func (m *Manager) Build(list string, checks map[string]verdict) []manager.Pkg {
 	if v, ok := checks["rustup"]; ok {
 		pkgs = append(pkgs, manager.Pkg{
 			Name: "rustup", Version: v.version, Bins: []string{"rustup"},
-			Paths: map[string]string{"rustup": filepath.Join(m.home, ".cargo", "bin", "rustup")},
+			Paths: map[string]string{"rustup": filepath.Join(manager.CargoHome(), "bin", "rustup")},
 			Meta:  map[string]string{"toolchain": "rustup", "latest": v.latest, "outdated": cond(v.outdated)},
 		})
 	}

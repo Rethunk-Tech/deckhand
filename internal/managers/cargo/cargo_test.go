@@ -21,6 +21,15 @@ func TestParseListShape(t *testing.T) {
 	}
 }
 
+func TestParseBinsFollowCargoInstallRoot(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("CARGO_INSTALL_ROOT", root)
+	pkgs := cargo.New().Parse("just v1.59.0:\n    just\n")
+	if pkgs[0].Paths["just"] != filepath.Join(root, "bin", "just") {
+		t.Fatalf("path = %s", pkgs[0].Paths["just"])
+	}
+}
+
 func TestInstalledAndLatestAgainstRealCargo(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("cargo"); err != nil {

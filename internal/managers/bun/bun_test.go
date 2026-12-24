@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/managers/bun"
@@ -20,6 +21,19 @@ func TestParseTreeAndFilter(t *testing.T) {
 	all := map[string]json.RawMessage{"1.0.0": nil, "1.1.0": nil, "2.0.0-alpha.1": nil, "3.0.0": nil}
 	if got := npmreg.Filter(all, "1.1.0", "1.0.0"); len(got) != 2 {
 		t.Errorf("Filter = %v: want versions up to the latest tag, no prereleases", got)
+	}
+}
+
+func TestParseBinsFollowBunInstall(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BUN_INSTALL", home)
+	t.Setenv("BUN_INSTALL_BIN", "")
+	pkgs := bun.New().Parse("└── prettier@3.10.3\n")
+	if len(pkgs) != 1 {
+		t.Fatalf("Parse = %+v", pkgs)
+	}
+	if pkgs[0].Meta["pkgjson"] != filepath.Join(home, "install", "global", "node_modules", "prettier", "package.json") {
+		t.Fatalf("pkgjson = %s", pkgs[0].Meta["pkgjson"])
 	}
 }
 

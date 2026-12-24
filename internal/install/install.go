@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Rethunk-Tech/deckhand/internal/hold"
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
 	"github.com/Rethunk-Tech/deckhand/internal/tools"
 )
@@ -158,16 +159,8 @@ func binDirs(ctx context.Context, o Options) []string {
 	dirs := []string{
 		filepath.Join(o.Home, ".local", "bin"), filepath.Join(o.Home, "go", "bin"),
 		filepath.Join(o.Home, ".cargo", "bin"), filepath.Join(o.Home, ".bun", "bin"),
-	}
-	for _, v := range []string{"GOBIN", "UV_TOOL_BIN_DIR", "XDG_BIN_HOME", "BUN_INSTALL_BIN"} {
-		if d := os.Getenv(v); d != "" {
-			dirs = append(dirs, d)
-		}
-	}
-	for _, v := range []string{"CARGO_HOME", "CARGO_INSTALL_ROOT", "BUN_INSTALL"} {
-		if d := os.Getenv(v); d != "" {
-			dirs = append(dirs, filepath.Join(d, "bin"))
-		}
+		filepath.Join(manager.CargoHome(), "bin"), filepath.Join(manager.CargoInstallRoot(), "bin"),
+		manager.UVToolBinDir(), manager.BunInstallBin(),
 	}
 	// GOBIN and GOPATH may be set with `go env -w`, which the environment does not show.
 	if _, err := exec.LookPath("go"); err == nil {

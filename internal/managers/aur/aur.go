@@ -34,7 +34,7 @@ func (*Manager) Prefixes() []string { return nil }
 // RPC is the AUR info endpoint; a var so tests can point it at a fake.
 var RPC = "https://aur.archlinux.org/rpc/v5/info"
 
-// Installed lists `pacman -Qm` (packages no sync repo holds) and asks the AUR for all of them in one call.
+// Installed lists `pacman -Qm` (packages no sync repo holds) and asks the AUR for them in batches.
 func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	out, err := sh.Run(ctx, "", nil, "pacman", "-Qm")
 	var ee *exec.ExitError
@@ -45,26 +45,11 @@ func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	if len(pkgs) == 0 {
 		return nil, nil
 	}
-	q := url.Values{}
-	for _, p := range pkgs {
-		q.Add("arg[]", p.Name)
-	}
-	var res struct {
-		Error   string `json:"error"`
-		Results []struct {
-			Name    string `json:"Name"`
-			Version string `json:"Version"`
-		} `json:"results"`
-	}
-	if err := web.JSON(ctx, RPC+"?"+q.Encode(), "application/json", &res); err != nil {
-		return nil, err
-	}
-	if res.Error != "" {
-		return nil, fmt.Errorf("aur rpc: %s", res.Error)
-	}
 	latest := map[string]string{}
-	for _, r := range res.Results {
-		latest[r.Name] = r.Version
+	for batch := range slices.Chunk(pkgs, maxArgs) {
+		if err := info(ctx, batch, latest); err != nil {
+			return nil, err
+		}
 	}
 	helper := helper()
 	for i := range pkgs {
@@ -81,6 +66,34 @@ func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 		}
 	}
 	return pkgs, nil
+}
+
+// maxArgs keeps a request's URL well under the 8 KiB the AUR's server accepts.
+const maxArgs = 100
+
+// info asks the AUR for pkgs in one call and adds each version it lists to latest.
+func info(ctx context.Context, pkgs []manager.Pkg, latest map[string]string) error {
+	q := url.Values{}
+	for _, p := range pkgs {
+		q.Add("arg[]", p.Name)
+	}
+	var res struct {
+		Error   string `json:"error"`
+		Results []struct {
+			Name    string `json:"Name"`
+			Version string `json:"Version"`
+		} `json:"results"`
+	}
+	if err := web.JSON(ctx, RPC+"?"+q.Encode(), "application/json", &res); err != nil {
+		return err
+	}
+	if res.Error != "" {
+		return fmt.Errorf("aur rpc: %s", res.Error)
+	}
+	for _, r := range res.Results {
+		latest[r.Name] = r.Version
+	}
+	return nil
 }
 
 // ParseForeign reads `pacman -Qm` lines: "name version". A NAME-debug split package beside NAME

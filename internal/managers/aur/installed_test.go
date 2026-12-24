@@ -57,3 +57,35 @@ func TestInstalledJudgesEachForeignPackageAgainstTheRPC(t *testing.T) {
 		t.Errorf("gone = %+v", g)
 	}
 }
+
+func TestInstalledSplitsManyPackagesIntoShortRequests(t *testing.T) {
+	bin := t.TempDir()
+	fakeBin(t, bin, "pacman", `i=0; while [ $i -lt 250 ]; do echo "a-fairly-long-package-name-$i 1.0-1"; i=$((i+1)); done`)
+	fakeBin(t, bin, "vercmp", "echo 0")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.RequestURI()) > 8000 {
+			w.WriteHeader(http.StatusRequestURITooLong)
+			return
+		}
+		var results []map[string]string
+		for _, n := range r.URL.Query()["arg[]"] {
+			results = append(results, map[string]string{"Name": n, "Version": "1.0-1"})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"results": results})
+	}))
+	defer srv.Close()
+	old := aur.RPC
+	aur.RPC = srv.URL
+	defer func() { aur.RPC = old }()
+
+	pkgs, err := aur.New().Installed(t.Context())
+	if err != nil || len(pkgs) != 250 {
+		t.Fatalf("Installed = %d rows, %v", len(pkgs), err)
+	}
+	for _, p := range pkgs {
+		if p.Meta["aur"] != "1.0-1" {
+			t.Fatalf("%s was not looked up: %+v", p.Name, p)
+		}
+	}
+}

@@ -27,6 +27,10 @@ func TestPickSplitsTargetFromOverall(t *testing.T) {
 	if got.Target != "0.17.9" || got.Overall != "0.18.1" {
 		t.Errorf("Pick = %+v", got)
 	}
+	got = manager.Pick(manager.Semver{}, []string{"junk", "1.0.0"}, "")
+	if got.Target != "1.0.0" || got.Overall != "1.0.0" {
+		t.Errorf("Pick with unorderable first version = %+v", got)
+	}
 }
 
 func TestPseudoVersionIsNotAPrerelease(t *testing.T) {

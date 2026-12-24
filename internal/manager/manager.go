@@ -93,6 +93,9 @@ func semverMajorCeiling(major int) string { return strconv.Itoa(major) + ".99999
 func Pick(ord Orderer, versions []string, ceiling string) Release {
 	var r Release
 	for _, v := range versions {
+		if _, ok := ord.Compare(v, v); !ok {
+			continue
+		}
 		if r.Overall == "" {
 			r.Overall = v
 		} else if c, ok := ord.Compare(v, r.Overall); ok && c > 0 {

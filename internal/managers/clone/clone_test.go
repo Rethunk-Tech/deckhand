@@ -316,6 +316,7 @@ func TestUVInstallArgsKeepTheReceiptsPythonAndExtras(t *testing.T) {
 func TestServiceMatchesTheWholeProgramPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "") // a GitHub runner sets it, and it wins over HOME
 	units := filepath.Join(home, ".config", "systemd", "user")
 	if err := os.MkdirAll(units, 0o750); err != nil {
 		t.Fatal(err)

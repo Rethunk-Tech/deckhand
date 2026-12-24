@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -193,6 +194,13 @@ func TestLockRefusesASecondHolderAndFreesOnRelease(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "apply.lock")
 	release, err := apply.Lock(path)
+	if runtime.GOOS == "windows" {
+		if err == nil {
+			release()
+			t.Fatal("apply must refuse to run without a Unix lock")
+		}
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

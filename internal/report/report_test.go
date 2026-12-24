@@ -134,7 +134,7 @@ func (unknownTargetJudge) Latest(context.Context, manager.Pkg, string) (manager.
 
 func TestDecidedUnknownTargetRespectsHold(t *testing.T) {
 	t.Parallel()
-	m := unknownTargetJudge{judge: judge{id: "self", pkgs: []manager.Pkg{pkg("tool", "1.0.0")}}}
+	m := unknownTargetJudge{judge{id: "self", pkgs: []manager.Pkg{pkg("tool", "1.0.0")}}}
 	rep := collect(t, m, hold.File{Holds: []hold.Hold{{Tool: "tool", Max: "1.0.0"}}})
 	if len(rep.Actionable) != 0 || len(rep.Info) != 1 || !slices.Contains(rep.Info[0].Flags, "held") {
 		t.Errorf("held unknown target: %+v", rep)

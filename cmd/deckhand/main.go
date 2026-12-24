@@ -210,8 +210,7 @@ func runHold(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return hold.Save(path, f)
 	}
 	h := hold.Hold{Tool: tool, Manager: mgr, Skip: skip, Reason: reason, Until: until}
-	var checked *report.Report
-	var lookupErr error
+	var checked holdCheck
 	switch {
 	case skip == (len(pos) == 2):
 		return usageError{"hold needs exactly one of VERSION or --skip"}
@@ -219,7 +218,7 @@ func runHold(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return usageError{"too many arguments"}
 	case !skip:
 		var err error
-		checked, lookupErr, err = checkVersionHold(ctx, mgr, tool, qualified, pos[1])
+		checked, err = checkVersionHold(ctx, mgr, tool, qualified, pos[1])
 		if err != nil {
 			return err
 		}
@@ -234,27 +233,33 @@ func runHold(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err := hold.Save(path, f); err != nil {
 		return err
 	}
-	warnHold(ctx, stderr, pos[0], h.Max, checked, lookupErr)
+	warnHold(ctx, stderr, pos[0], h.Max, checked)
 	return nil
 }
 
+type holdCheck struct {
+	rep     report.Report
+	err     error
+	checked bool
+}
+
 // checkVersionHold refuses a VERSION hold that could never apply.
-func checkVersionHold(ctx context.Context, mgr, tool string, qualified bool, version string) (*report.Report, error, error) {
+func checkVersionHold(ctx context.Context, mgr, tool string, qualified bool, version string) (holdCheck, error) {
 	switch {
 	case slices.Contains(registry.SkipOnlyHolds, mgr):
-		return nil, nil, usageError{mgr + " takes --skip holds only"}
+		return holdCheck{}, usageError{mgr + " takes --skip holds only"}
 	case !orderable(version):
-		return nil, nil, usageError{"VERSION " + version + " is not a version: nothing could be ordered against it"}
+		return holdCheck{}, usageError{"VERSION " + version + " is not a version: nothing could be ordered against it"}
 	}
 	if qualified {
-		return nil, nil, nil
+		return holdCheck{}, nil
 	}
 	detected, _ := registry.Split(registry.All())
 	rep, err := report.Collect(ctx, report.Options{Managers: detected, Now: time.Now(), Filters: []string{tool}})
 	if err != nil && !errors.Is(err, report.ErrNoTool) {
-		return nil, nil, err
+		return holdCheck{}, err
 	}
-	return &rep, err, refuseUnqualifiedSkipOnly(rep)
+	return holdCheck{rep: rep, err: err, checked: true}, refuseUnqualifiedSkipOnly(rep)
 }
 
 // semverShaped reports whether a semver-ordered row can compare against v.
@@ -266,20 +271,19 @@ func semverShaped(v string) bool {
 
 // warnHold warns when a saved hold names nothing installed (likely a typo), or caps a row that
 // cannot be ordered against it (only uv rows order PEP 440).
-func warnHold(ctx context.Context, stderr io.Writer, name, capMax string, checked *report.Report, err error) {
-	if checked == nil {
+func warnHold(ctx context.Context, stderr io.Writer, name, capMax string, checked holdCheck) {
+	if !checked.checked {
 		detected, _ := registry.Split(registry.All())
-		rep, lookupErr := report.Collect(ctx, report.Options{Managers: detected, Now: time.Now(), Filters: []string{name}})
-		checked, err = &rep, lookupErr
+		checked.rep, checked.err = report.Collect(ctx, report.Options{Managers: detected, Now: time.Now(), Filters: []string{name}})
 	}
-	if errors.Is(err, report.ErrNoTool) {
-		fmt.Fprintf(stderr, "deckhand: warning: hold saved, but %s matches no current row (%v)\n", name, err)
+	if errors.Is(checked.err, report.ErrNoTool) {
+		fmt.Fprintf(stderr, "deckhand: warning: hold saved, but %s matches no current row (%v)\n", name, checked.err)
 		return
 	}
-	if err != nil || capMax == "" || semverShaped(capMax) {
+	if checked.err != nil || capMax == "" || semverShaped(capMax) {
 		return
 	}
-	for _, rows := range [][]report.Row{checked.Actionable, checked.Major, checked.Info, checked.Current} {
+	for _, rows := range [][]report.Row{checked.rep.Actionable, checked.rep.Major, checked.rep.Info, checked.rep.Current} {
 		for _, r := range rows {
 			if r.Manager != "uv" {
 				fmt.Fprintf(stderr, "deckhand: warning: hold saved, but %s cannot be ordered against %s, so it caps nothing there\n", r.Key, capMax)

@@ -94,4 +94,3 @@ func onlyMajor(rep Report) []Row {
 	}
 	return out
 }
-

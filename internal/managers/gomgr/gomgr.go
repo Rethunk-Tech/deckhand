@@ -226,8 +226,9 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (ma
 		}
 		return manager.Pick(manager.Semver{}, tags, ceiling), nil
 	}
+	keepInc := strings.Contains(p.Version, "+incompatible")
 	vs, err := m.cache.Get(p.Name, func() ([]string, error) {
-		return m.versions(ctx, base, cur, keepPre)
+		return m.versions(ctx, base, cur, keepPre, keepInc)
 	})
 	if err != nil {
 		return manager.Release{}, err
@@ -235,16 +236,16 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (ma
 	return manager.Pick(manager.Semver{}, vs, ceiling), nil
 }
 
-func (*Manager) versions(ctx context.Context, base string, cur int, keepPre bool) ([]string, error) {
+func (*Manager) versions(ctx context.Context, base string, cur int, keepPre, keepInc bool) ([]string, error) {
 	// The first next-major probe runs beside the current major's lookup: most modules stop there.
 	var next []string
 	var nextErr error
 	probed := make(chan struct{})
 	go func() {
 		defer close(probed)
-		next, nextErr = moduleVersions(ctx, withMajor(base, cur+1), keepPre, false)
+		next, nextErr = moduleVersions(ctx, withMajor(base, cur+1), keepPre, keepInc, false)
 	}()
-	vs, err := moduleVersions(ctx, withMajor(base, cur), keepPre, true)
+	vs, err := moduleVersions(ctx, withMajor(base, cur), keepPre, keepInc, true)
 	<-probed
 	if err != nil {
 		return nil, err
@@ -252,7 +253,7 @@ func (*Manager) versions(ctx context.Context, base string, cur int, keepPre bool
 	for n := cur + 1; n < cur+1+maxProbe; n++ {
 		more, err := next, nextErr
 		if n > cur+1 {
-			more, err = moduleVersions(ctx, withMajor(base, n), keepPre, false)
+			more, err = moduleVersions(ctx, withMajor(base, n), keepPre, keepInc, false)
 		}
 		if err != nil {
 			if errors.Is(err, httpkit.ErrNotFound) || isGone(err) {
@@ -275,13 +276,16 @@ func isGone(err error) bool {
 
 // moduleVersions returns the proxy's tagged releases (retractions removed), else @latest when
 // untaggedOK; a probed next major with no tag is not offered as a pseudo-version.
-func moduleVersions(ctx context.Context, mod string, keepPre, untaggedOK bool) ([]string, error) {
+func moduleVersions(ctx context.Context, mod string, keepPre, keepInc, untaggedOK bool) ([]string, error) {
 	list, err := web.Text(ctx, ProxyURL+"/"+escape(mod)+"/@v/list")
 	if err != nil {
 		return nil, err
 	}
 	var vs []string
 	for v := range strings.FieldsSeq(list) {
+		if strings.Contains(v, "+incompatible") && !keepInc {
+			continue
+		}
 		if keepPre || !manager.IsPrerelease(v) {
 			vs = append(vs, v)
 		}

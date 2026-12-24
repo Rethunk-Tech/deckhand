@@ -2,7 +2,10 @@ package gomgr_test
 
 import (
 	"errors"
+	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +16,33 @@ import (
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/gomgr"
 )
+
+func TestIncompatibleMajorsDroppedUnlessInstalled(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/example.com/m/@v/list":
+			fmt.Fprint(w, "v1.0.0\nv1.1.0\nv2.0.0+incompatible\n")
+		case "/example.com/m/@v/v1.1.0.mod":
+			fmt.Fprint(w, "module example.com/m\n")
+		case "/example.com/m/@v/v2.0.0+incompatible.mod":
+			fmt.Fprint(w, "module example.com/m\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	old := gomgr.ProxyURL
+	gomgr.ProxyURL = srv.URL
+	t.Cleanup(func() { gomgr.ProxyURL = old })
+	rel, err := gomgr.New().Latest(t.Context(), manager.Pkg{Name: "example.com/m", Version: "v1.0.0"}, "")
+	if err != nil || rel.Target != "v1.1.0" {
+		t.Fatalf("without +incompatible installed: %+v, %v", rel, err)
+	}
+	kept, err := gomgr.New().Latest(t.Context(), manager.Pkg{Name: "example.com/m", Version: "v2.0.0+incompatible"}, "")
+	if err != nil || kept.Target != "v2.0.0+incompatible" {
+		t.Fatalf("with +incompatible installed: %+v, %v", kept, err)
+	}
+}
 
 func TestInstallPathMovesTheMajorSuffix(t *testing.T) {
 	t.Parallel()

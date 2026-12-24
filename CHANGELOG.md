@@ -28,13 +28,22 @@ Notable changes to `deckhand`. The format follows
 - GitHub lookups take the gh keyring token once, bounded like other commands.
 - Web lookups and the HTTP cache share a 32 MiB body limit, and a larger cached response is passed through whole.
 - The HTTP and AppImage SHA-1 caches stay under ~/.cache/deckhand even when XDG_CACHE_HOME is set.
-- Apply refuses to run on platforms without a Unix lock.
-- Holds prevent self-updates whose target version is unknown.
-- Apply fails when a previously known installed version becomes unknown.
-- Apply verifies renamed packages by their binaries.
-- Hold rejects unknown short flags.
-- Hold expiry uses the local date and rejects invalid dates.
-- Ignore unorderable versions when selecting releases.
+- `apply` refuses to run on platforms without a Unix lock.
+- A hold covers a `self` tool whose latest version is unknown.
+- An update after which the installed version cannot be read fails.
+- `apply` finds an updated tool by its binary when its row name changed.
+- `hold` refuses any unknown dash flag.
+- `hold --until` lasts to the end of that local day, and an invalid date in `holds.toml` is an error.
+- A registry version nothing can order is never offered.
+- A live hold beats an expired one for the same tool, and two `hold` commands at once keep both holds.
+- cargo, rustup, uv, bun and user services are found where their environment variables put them (`CARGO_HOME`, `CARGO_INSTALL_ROOT`, `RUSTUP_HOME`, `UV_*`, `XDG_*`, `BUN_INSTALL`).
+- A uv tool whose requirement wraps onto a second line is listed.
+- A user service that runs `uv tool upgrade` through `env`, a shell, with `--all` or with several names marks those tools.
+- An unscoped npm package updates from its `publishConfig` registry.
+- A bun git dependency with an `@` in its URL keeps its name.
+- `install` never replaces a file that is already there.
+- With several clones of one name, a binary belongs to the clone holding its commit.
+- A uv tool installed from a clone's subdirectory keeps that subdirectory when reinstalled.
 
 ### Added
 
@@ -42,6 +51,7 @@ Notable changes to `deckhand`. The format follows
 
 ### Changed
 
+- `apply` with no tool named prints `FAIL MANAGER check` and exits 1 when a manager could not be listed or checked.
 - Each `go env` key is read once per go-manager run.
 
 ## [0.3.0] - 2026-12-22

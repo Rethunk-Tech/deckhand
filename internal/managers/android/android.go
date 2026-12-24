@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -169,41 +168,7 @@ func (m *Manager) stable(ctx context.Context) ([]remote, error) {
 	return m.pkgs, nil
 }
 
-func numbers(v string) ([]int, bool) {
-	var out []int
-	for part := range strings.SplitSeq(v, ".") {
-		n, err := strconv.Atoi(part)
-		if err != nil {
-			return nil, false
-		}
-		out = append(out, n)
-	}
-	return out, len(out) > 0
-}
-
-func cmp(a, b string) (int, bool) {
-	x, ok1 := numbers(a)
-	y, ok2 := numbers(b)
-	if !ok1 || !ok2 {
-		return 0, false
-	}
-	for i := range max(len(x), len(y)) {
-		var p, q int
-		if i < len(x) {
-			p = x[i]
-		}
-		if i < len(y) {
-			q = y[i]
-		}
-		if p != q {
-			if p < q {
-				return -1, true
-			}
-			return 1, true
-		}
-	}
-	return 0, true
-}
+func cmp(a, b string) (int, bool) { return manager.CompareDotted(a, b) }
 
 // newest returns the highest stable package whose path satisfies match.
 func newest(pkgs []remote, match func(string) bool, key func(remote) string) (best remote, ok bool) {

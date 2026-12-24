@@ -50,27 +50,7 @@ func numbers(v string) ([]int, bool) {
 
 // Compare orders dotted numeric versions of any length (NuGet allows four parts).
 func (*Manager) Compare(a, b string) (int, bool) {
-	x, ok1 := numbers(a)
-	y, ok2 := numbers(b)
-	if !ok1 || !ok2 {
-		return 0, false
-	}
-	for i := range max(len(x), len(y)) {
-		var p, q int
-		if i < len(x) {
-			p = x[i]
-		}
-		if i < len(y) {
-			q = y[i]
-		}
-		if p != q {
-			if p < q {
-				return -1, true
-			}
-			return 1, true
-		}
-	}
-	return 0, true
+	return manager.CompareDotted(a, b)
 }
 
 // Ceiling is the highest version within the first non-zero component, as for semver.

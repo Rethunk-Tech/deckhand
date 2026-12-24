@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
@@ -42,7 +43,7 @@ func ForDeclaredModule(ctx context.Context, mod, rev string) (string, bool) {
 		mods, _ := filepath.Glob(filepath.Join(dir, "*", "go.mod"))
 		for _, f := range append(mods, filepath.Join(dir, "go.mod")) {
 			if declares(f, mod) {
-				if _, err := Git(ctx, dir, "cat-file", "-e", rev+"^{commit}"); err == nil {
+				if IsCommit(ctx, dir, rev) {
 					return dir, true
 				}
 				break
@@ -65,32 +66,19 @@ func declares(gomod, mod string) bool {
 	return false
 }
 
-// ByName finds a clone whose directory is named name, under any org or ~/Projects.
-func ByName(name string) (string, bool) {
+// ByName finds every clone whose directory is named name, under any org or ~/Projects.
+func ByName(name string) []string {
 	if name == "" || strings.ContainsAny(name, "/*?[") {
-		return "", false
+		return nil
 	}
-	if m, _ := filepath.Glob(filepath.Join(GithubRoot, "*", name)); len(m) > 0 && isRepo(m[0]) {
-		return m[0], true
-	}
-	p := filepath.Join(ProjectsDir, name)
-	return p, isRepo(p)
+	m, _ := filepath.Glob(filepath.Join(GithubRoot, "*", name))
+	return slices.DeleteFunc(append(m, filepath.Join(ProjectsDir, name)), func(dir string) bool { return !isRepo(dir) })
 }
 
-// Under reports the clone containing path, when path is inside one of the roots.
-func Under(path string) (string, bool) {
-	for _, root := range []string{GithubRoot} {
-		rel, err := filepath.Rel(root, path)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			continue
-		}
-		parts := strings.Split(rel, string(filepath.Separator))
-		if len(parts) >= 2 {
-			dir := filepath.Join(root, parts[0], parts[1])
-			return dir, isRepo(dir)
-		}
-	}
-	return "", false
+// IsCommit reports whether the clone at dir holds the commit rev.
+func IsCommit(ctx context.Context, dir, rev string) bool {
+	_, err := Git(ctx, dir, "cat-file", "-e", rev+"^{commit}")
+	return err == nil
 }
 
 // Git runs git in dir.

@@ -230,7 +230,7 @@ func TestCleanupRemovesADiedRunsScratchAndWorktree(t *testing.T) {
 }
 
 func TestUVReceiptMapsToCloneWithAndWithoutRev(t *testing.T) {
-	for _, suffix := range []string{"", "?rev=main"} {
+	for _, suffix := range []string{"", "?rev=main", "?subdirectory=py%2Fcli&rev=main"} {
 		home := t.TempDir()
 		t.Setenv("HOME", home)
 		cdir := filepath.Join(home, "src", "tool")
@@ -249,7 +249,11 @@ func TestUVReceiptMapsToCloneWithAndWithoutRev(t *testing.T) {
 		}
 		pkgs := clone.New().UVTools()
 		if len(pkgs) != 1 || pkgs[0].Meta["dir"] != cdir || pkgs[0].Meta["with"] != "w[e] @ git+https://x.test/w@v1" {
-			t.Errorf("suffix %q: got %+v, want dir %s", suffix, pkgs, cdir)
+			t.Fatalf("suffix %q: got %+v, want dir %s", suffix, pkgs, cdir)
+		}
+		args := clone.UVInstallArgs(pkgs[0], cdir, "main")
+		if got := strings.HasSuffix(args[len(args)-1], "@main#subdirectory=py/cli"); got != strings.Contains(suffix, "subdirectory") {
+			t.Errorf("suffix %q: reinstalls %s", suffix, args[len(args)-1])
 		}
 	}
 }

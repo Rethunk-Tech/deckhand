@@ -194,7 +194,11 @@ func uvInstallArgs(p manager.Pkg, dir, branch string) []string {
 	if ex := p.Meta["extras"]; ex != "" {
 		name += "[" + ex + "]"
 	}
-	return append(args, fmt.Sprintf("%s @ git+file://%s@%s", name, dir, branch))
+	req := fmt.Sprintf("%s @ git+file://%s@%s", name, dir, branch)
+	if sub := p.Meta["subdirectory"]; sub != "" {
+		req += "#subdirectory=" + sub
+	}
+	return append(args, req)
 }
 
 func (*Manager) build(ctx context.Context, p manager.Pkg, cfg config, wt, stage string) (string, error) {

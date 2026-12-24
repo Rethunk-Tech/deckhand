@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,6 +31,7 @@ const (
 
 // Manager is the local-clone manager.
 type Manager struct {
+	manager.Judge
 	home string
 	path string
 }
@@ -51,12 +53,6 @@ func (*Manager) Detect() bool {
 
 // Prefixes lists no tree: a clone claims files, not directories.
 func (*Manager) Prefixes() []string { return nil }
-
-// Compare finds no order: git ancestry decides.
-func (*Manager) Compare(string, string) (int, bool) { return 0, false }
-
-// Ceiling places no ceiling on a commit.
-func (*Manager) Ceiling(string) (string, bool) { return "", true }
 
 var shaRE = regexp.MustCompile(`\b[0-9a-f]{7,40}\b`)
 
@@ -157,10 +153,19 @@ func (*Manager) binary(ctx context.Context, file string) (manager.Pkg, bool) {
 		p.Meta["go"] = "1"
 		return p, true
 	}
-	dir, ok := gitclone.ByName(name)
-	if !ok {
-		return manager.Pkg{}, false
+	dirs := gitclone.ByName(name)
+	for _, dir := range dirs {
+		// Clones of one name are told apart by which of them holds the commit the binary prints.
+		if rev := printedRev(ctx, file, dir); rev != "" && (len(dirs) == 1 || gitclone.IsCommit(ctx, dir, rev)) {
+			p.Version, p.Meta["rev"], p.Meta["dir"] = short(rev), rev, dir
+			return p, true
+		}
 	}
+	return manager.Pkg{}, false
+}
+
+// printedRev is the commit file prints when asked for its version the way the clone at dir says.
+func printedRev(ctx context.Context, file, dir string) string {
 	vctx, cancel := context.WithTimeout(ctx, versionTimeout)
 	defer cancel()
 	versionArgs := []string{"--version"}
@@ -171,15 +176,10 @@ func (*Manager) binary(ctx context.Context, file string) (manager.Pkg, bool) {
 	}
 	out, err := sh.Run(vctx, "", nil, file, versionArgs...)
 	if err != nil {
-		return manager.Pkg{}, false
+		return ""
 	}
 	first, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
-	rev := LastSHA(first)
-	if rev == "" {
-		return manager.Pkg{}, false
-	}
-	p.Version, p.Meta["rev"], p.Meta["dir"] = short(rev), rev, dir
-	return p, true
+	return LastSHA(first)
 }
 
 func short(rev string) string {
@@ -202,9 +202,9 @@ type uvReceipt struct {
 
 // uvTools finds uv tools whose requirement is a git+file clone and reads the installed commit from
 // the dist-info's direct_url.json.
-func (m *Manager) uvTools() []manager.Pkg {
+func (*Manager) uvTools() []manager.Pkg {
 	var pkgs []manager.Pkg
-	recs, _ := filepath.Glob(filepath.Join(m.home, ".local", "share", "uv", "tools", "*", "uv-receipt.toml"))
+	recs, _ := filepath.Glob(filepath.Join(manager.UVToolDir(), "*", "uv-receipt.toml"))
 	for _, rec := range recs {
 		b, err := os.ReadFile(rec) //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
 		if err != nil {
@@ -220,8 +220,12 @@ func (m *Manager) uvTools() []manager.Pkg {
 		if !ok {
 			continue
 		}
-		// uv writes file://DIR?rev=BRANCH after a branch-pinned install.
-		dir, _, _ = strings.Cut(dir, "?")
+		// uv writes file://DIR?subdirectory=SUB&rev=BRANCH.
+		dir, query, _ := strings.Cut(dir, "?")
+		params, err := url.ParseQuery(query)
+		if err != nil {
+			continue
+		}
 		urls, _ := filepath.Glob(filepath.Join(filepath.Dir(rec), "lib", "python*", "site-packages", "*.dist-info", "direct_url.json"))
 		commit := ""
 		for _, u := range urls {
@@ -240,7 +244,7 @@ func (m *Manager) uvTools() []manager.Pkg {
 		name, _ := req["name"].(string)
 		p := manager.Pkg{
 			Name: name, Version: short(commit), Paths: map[string]string{},
-			Meta: map[string]string{"rev": commit, "dir": dir, "uv": "1"},
+			Meta: map[string]string{"rev": commit, "dir": dir, "uv": "1", "subdirectory": params.Get("subdirectory")},
 		}
 		var extras []string
 		list, _ := req["extras"].([]any)
@@ -281,7 +285,7 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.
 	head := strings.TrimSpace(headOut)
 	rel := manager.Release{Decided: true, Target: short(head), Overall: short(head)}
 	dirty := p.Meta["modified"] == "true"
-	known := isCommit(ctx, dir, rev)
+	known := gitclone.IsCommit(ctx, dir, rev)
 	switch {
 	case !known:
 		rel.Outdated, rel.Note = true, "installed commit unknown to the clone"
@@ -313,11 +317,6 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.
 }
 
 func sameCommit(a, b string) bool { return strings.HasPrefix(a, b) || strings.HasPrefix(b, a) }
-
-func isCommit(ctx context.Context, dir, rev string) bool {
-	_, err := gitclone.Git(ctx, dir, "cat-file", "-e", rev+"^{commit}")
-	return err == nil
-}
 
 // ancestor reports whether a is an ancestor of (or equal to) b.
 func ancestor(ctx context.Context, dir, a, b string) bool {
@@ -449,7 +448,11 @@ func (m *Manager) service(dir string, p manager.Pkg) string {
 	if _, err := os.Stat(filepath.Join(dir, "scripts", "deploy.sh")); err == nil {
 		return "run " + filepath.Join(dir, "scripts", "deploy.sh") + " (a service: units and helper scripts go stale otherwise)"
 	}
-	units, _ := filepath.Glob(filepath.Join(m.home, ".config", "systemd", "user", "*.service"))
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	units, _ := filepath.Glob(filepath.Join(cfg, "systemd", "user", "*.service"))
 	for _, u := range units {
 		b, err := os.ReadFile(u) //nolint:gosec // G304: the path is built from the host's own config, clone or tool layout, never from fetched text
 		if err != nil {

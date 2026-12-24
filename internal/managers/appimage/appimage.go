@@ -208,7 +208,7 @@ func Parse(installed, updates string) []manager.Pkg {
 		}
 		ver := m[2]
 		if ver == "Not specified" {
-			ver = ""
+			ver = "unknown"
 		}
 		base := filepath.Base(m[4])
 		p := manager.Pkg{

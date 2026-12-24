@@ -20,8 +20,22 @@ func TestParseStripsCommitAndKeepsSpacedNames(t *testing.T) {
 	if len(pkgs) != 2 || pkgs[0].Name != "/home/u/Apps/prism_launcher.appimage" || pkgs[0].Note != "Prism Launcher" || pkgs[0].Meta["pending"] == "" {
 		t.Fatalf("Parse = %+v", pkgs)
 	}
-	if m := pkgs[1]; m.Name != "/home/u/Apps/mortar.appimage" || m.Note != "Mortar: GearLever has no update source" || m.Version != "" || m.Flags[0] != "untracked" {
+	if m := pkgs[1]; m.Name != "/home/u/Apps/mortar.appimage" || m.Note != "Mortar: GearLever has no update source" || m.Version != "unknown" || m.Flags[0] != "untracked" {
 		t.Errorf("mortar = %+v", m)
+	}
+}
+
+func TestParseUnknownVersionStillOffersAPendingUpdate(t *testing.T) {
+	t.Parallel()
+	in := "Widget   [Not specified]   [GithubUpdater]   /home/u/Apps/widget.appimage   \n"
+	up := "Widget   [Update available, GithubUpdater]   /home/u/Apps/widget.appimage   \n"
+	p := appimage.Parse(in, up)[0]
+	if p.Version != "unknown" || p.Meta["pending"] == "" {
+		t.Fatalf("Parse = %+v", p)
+	}
+	rel, err := (&appimage.Manager{}).Latest(t.Context(), p, "")
+	if err != nil || !rel.Outdated {
+		t.Errorf("Latest = %+v, %v", rel, err)
 	}
 }
 

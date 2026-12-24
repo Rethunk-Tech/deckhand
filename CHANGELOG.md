@@ -22,6 +22,7 @@ Notable changes to `deckhand`. The format follows
 - Flatpak names a custom installation with `--installation=NAME` instead of `--NAME`.
 - A damaged brew pin record errors on restore and leaves the user's pins untouched.
 - A tap formula's bottle or resource revision is not treated as an update.
+- An AppImage listed as Not specified still reports a pending GearLever update.
 
 ### Added
 

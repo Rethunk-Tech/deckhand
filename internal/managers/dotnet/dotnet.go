@@ -150,6 +150,7 @@ func (m *Manager) Parse(out string) []manager.Pkg {
 		}
 		p := manager.Pkg{Name: f[0], Version: f[1], Paths: map[string]string{}}
 		for _, c := range f[2:] {
+			c = strings.TrimSuffix(c, ",")
 			p.Bins = append(p.Bins, c)
 			p.Paths[c] = filepath.Join(m.home, ".dotnet", "tools", c)
 		}

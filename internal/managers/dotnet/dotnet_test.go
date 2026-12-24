@@ -39,6 +39,14 @@ func TestFourPartVersionsOrderNumerically(t *testing.T) {
 	}
 }
 
+func TestParseStripsTrailingCommaOnCommands(t *testing.T) {
+	t.Parallel()
+	pkgs := dotnet.New().Parse("Package Id      Version          Commands\n-----------------------------------------\nfoo             1.0.0            foo, foo-helper\n")
+	if len(pkgs) != 1 || len(pkgs[0].Bins) != 2 || pkgs[0].Bins[0] != "foo" || pkgs[0].Bins[1] != "foo-helper" {
+		t.Errorf("Parse = %+v", pkgs)
+	}
+}
+
 func TestLatestDropsPrereleasesAndKeepsTheCeiling(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/docfx/index.json" {

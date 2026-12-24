@@ -14,6 +14,7 @@ Notable changes to `deckhand`. The format follows
 - A `+incompatible` Go module version is ignored unless that is what is installed.
 - A `gopkg.in` install path is left unchanged (no extra `/vN`).
 - `dotnet` orders a prerelease tool version below its release, so an installed preview is not dropped as unorderable.
+- `dotnet` strips the trailing comma from a tool's command list so the row is not flagged as a ghost.
 
 ### Added
 

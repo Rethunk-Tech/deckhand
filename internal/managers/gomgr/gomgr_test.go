@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Rethunk-Tech/deckhand/internal/gitclone"
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/gomgr"
 )
@@ -23,6 +24,43 @@ func TestInstallPathMovesTheMajorSuffix(t *testing.T) {
 		if got := gomgr.InstallPath(c.main, c.mod, c.target); got != c.want {
 			t.Errorf("InstallPath(%s) = %s, want %s", c.target, got, c.want)
 		}
+	}
+}
+
+func TestPrivateNestedModuleUsesSubdirTags(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	root := t.TempDir()
+	old := gitclone.GithubRoot
+	gitclone.GithubRoot = root
+	t.Cleanup(func() { gitclone.GithubRoot = old })
+	dir := filepath.Join(root, "o", "mono")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	run("init", "-q")
+	run("-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "i")
+	run("tag", "v1.9.0")
+	run("tag", "cli/v1.1.0")
+	t.Setenv("GONOPROXY", "github.com/o/mono")
+	m := gomgr.New()
+	nested, err := m.Latest(t.Context(), manager.Pkg{Name: "github.com/o/mono/cli", Version: "v1.0.0"}, "")
+	if err != nil || nested.Target != "v1.1.0" {
+		t.Fatalf("nested Latest = %+v, %v", nested, err)
+	}
+	rootMod, err := m.Latest(t.Context(), manager.Pkg{Name: "github.com/o/mono", Version: "v1.0.0"}, "")
+	if err != nil || rootMod.Target != "v1.9.0" {
+		t.Fatalf("root Latest = %+v, %v", rootMod, err)
 	}
 }
 

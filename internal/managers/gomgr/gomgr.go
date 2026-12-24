@@ -182,6 +182,33 @@ func private(ctx context.Context, mod string) bool {
 	return module.MatchPrefixPatterns(goEnv(ctx, "GONOPROXY"), mod)
 }
 
+// moduleTags keeps clone tags that belong to mod: a nested module only those
+// prefixed with its subdirectory (no trailing /vN), a root module only unprefixed tags.
+func moduleTags(mod string, tags []string) []string {
+	base, _ := splitMajor(mod)
+	parts := strings.Split(base, "/")
+	prefix := ""
+	if len(parts) > 3 {
+		prefix = strings.Join(parts[3:], "/") + "/"
+	}
+	out := make([]string, 0, len(tags))
+	for _, t := range tags {
+		if prefix == "" {
+			if strings.Contains(t, "/") {
+				continue
+			}
+		} else {
+			rest, ok := strings.CutPrefix(t, prefix)
+			if !ok {
+				continue
+			}
+			t = rest
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
 // Latest lists the module's releases (and those of its next majors) and picks within ceiling.
 func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (manager.Release, error) {
 	base, cur := splitMajor(p.Name)
@@ -191,7 +218,7 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (ma
 			return manager.Release{Flags: []string{"untracked"}, Note: "private module with no clone"}, nil
 		}
 		var tags []string
-		for _, t := range gitclone.Tags(ctx, dir) {
+		for _, t := range moduleTags(p.Name, gitclone.Tags(ctx, dir)) {
 			if _, ok := semverish.Parse(t); ok && strings.HasPrefix(t, "v") && !manager.IsPrerelease(t) {
 				tags = append(tags, t)
 			}

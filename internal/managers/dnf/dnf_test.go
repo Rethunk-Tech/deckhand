@@ -19,12 +19,24 @@ func TestParseAttributesVerificationErrorToItsRepo(t *testing.T) {
 	if got := pkgs[1].Note; got != `repo "Tailscale stable": repomd.xml GPG signature verification error: Signing key not found` {
 		t.Errorf("note = %q", got)
 	}
-	if pkgs[1].Meta["degraded"] == "" || pkgs[1].Meta["all_failed"] == "" {
-		t.Errorf("the only repo failed: %+v", pkgs[1].Meta)
+	if pkgs[1].Meta["degraded"] == "" || pkgs[1].Meta["failed"] != "1" {
+		t.Errorf("meta = %+v", pkgs[1].Meta)
 	}
-	two := dnf.Parse(" A   100% | 1 KiB/s |\n>>> x verification error: k\n B   100% | 1 KiB/s |\n")
-	if two[0].Meta["degraded"] == "" || two[0].Meta["all_failed"] != "" {
-		t.Errorf("one of two repos failed: %+v", two[0].Meta)
+}
+
+func TestInstalledFailsOnlyWhenEveryEnabledRepoFailed(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for repos, wantErr := range map[string]bool{`[{"id":"a"}]`: true, `[{"id":"a"},{"id":"cached"}]`: false} {
+		script := "#!/bin/sh\nif [ \"$1\" = repo ]; then echo '" + repos + "'; exit; fi\n" +
+			"echo ' A   100% | 1 KiB/s |'\necho '>>> x verification error: k'\n"
+		if err := os.WriteFile(filepath.Join(bin, "dnf"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dnf.New().Installed(t.Context()); (err != nil) != wantErr {
+			t.Errorf("repos %s: %v", repos, err)
+		}
 	}
 }
 

@@ -3,12 +3,14 @@ package dnf
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,13 +53,27 @@ func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 		return nil, fmt.Errorf("dnf check-update: %w", err)
 	}
 	pkgs := Parse(out)
-	if n := len(pkgs); n > 0 && pkgs[n-1].Meta["all_failed"] != "" {
-		return nil, fmt.Errorf("dnf check-update: every repo failed: %s", pkgs[n-1].Note)
+	// Only a run that lists nothing but a warning can have lost every repo.
+	if len(pkgs) == 1 && pkgs[0].Meta["failed"] != "" {
+		if failed, _ := strconv.Atoi(pkgs[0].Meta["failed"]); failed >= enabledRepos(ctx) {
+			return nil, fmt.Errorf("dnf check-update: every repo failed: %s", pkgs[0].Note)
+		}
 	}
 	if len(pkgs) > 0 {
 		fillInstalled(ctx, pkgs)
 	}
 	return pkgs, nil
+}
+
+// enabledRepos counts the enabled repos, 0 when dnf cannot say. check-update names only the repos it
+// refreshed, not those it read from its cache.
+func enabledRepos(ctx context.Context) int {
+	out, err := sh.Run(ctx, "", nil, "dnf", "repo", "list", "--enabled", "--json")
+	var repos []struct{}
+	if err != nil || json.Unmarshal([]byte(out), &repos) != nil {
+		return 0
+	}
+	return len(repos)
 }
 
 func userCache() string {
@@ -93,7 +109,7 @@ func Parse(out string) []manager.Pkg {
 	var pkgs []manager.Pkg
 	var warns []string
 	repo := ""
-	repos, failed := map[string]bool{}, map[string]bool{}
+	failed := map[string]bool{}
 	for line := range strings.Lines(out) {
 		line = strings.TrimRight(line, "\n")
 		switch m := pkgRE.FindStringSubmatch(line); {
@@ -108,15 +124,11 @@ func Parse(out string) []manager.Pkg {
 		default:
 			if pm := progressRE.FindStringSubmatch(line); pm != nil {
 				repo = pm[1]
-				repos[repo] = true
 			}
 		}
 	}
 	if len(warns) > 0 {
-		meta := map[string]string{"degraded": "1"}
-		if len(failed) >= len(repos) {
-			meta["all_failed"] = "1"
-		}
+		meta := map[string]string{"degraded": "1", "failed": strconv.Itoa(len(failed))}
 		pkgs = append(pkgs, manager.Pkg{Name: "dnf", Flags: []string{"system"}, Note: strings.Join(warns, "; "), Meta: meta})
 	}
 	return pkgs

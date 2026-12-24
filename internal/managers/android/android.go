@@ -172,8 +172,6 @@ func (m *Manager) stable(ctx context.Context) ([]remote, error) {
 	return m.pkgs, nil
 }
 
-func cmp(a, b string) (int, bool) { return manager.CompareDotted(a, b) }
-
 // newest returns the highest stable package whose path satisfies match.
 func newest(pkgs []remote, match func(string) bool, key func(remote) string) (best remote, ok bool) {
 	for _, r := range pkgs {
@@ -185,7 +183,7 @@ func newest(pkgs []remote, match func(string) bool, key func(remote) string) (be
 		}
 		if !ok {
 			best, ok = r, true
-		} else if c, o := cmp(key(r), key(best)); o && c > 0 {
+		} else if c, o := manager.CompareDotted(key(r), key(best)); o && c > 0 {
 			best = r
 		}
 	}
@@ -207,7 +205,7 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.
 		if !ok {
 			return manager.Release{Decided: true, Target: p.Version, Overall: p.Version}, nil
 		}
-		c, ok := cmp(r.version(), p.Version)
+		c, ok := manager.CompareDotted(r.version(), p.Version)
 		return manager.Release{Decided: true, Outdated: p.Version == "none" || (ok && c > 0), Target: r.version(), Overall: r.version()}, nil
 	}
 	rel := manager.Release{Decided: true, Target: p.Version, Overall: p.Version}
@@ -216,7 +214,7 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.
 	}
 	key := func(r remote) string { _, v, _ := strings.Cut(r.Path, ";"); return strings.TrimPrefix(v, "android-") }
 	best, ok := newest(pkgs, func(s string) bool { f, _, v := strings.Cut(s, ";"); return v && f == fam }, key)
-	if c, o := cmp(key(best), strings.TrimPrefix(ver, "android-")); ok && o && c > 0 {
+	if c, o := manager.CompareDotted(key(best), strings.TrimPrefix(ver, "android-")); ok && o && c > 0 {
 		_, nv, _ := strings.Cut(best.Path, ";")
 		rel.Note = "newest available: " + nv + " (side by side, install by hand)"
 	}

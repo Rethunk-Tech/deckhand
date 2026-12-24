@@ -33,6 +33,9 @@ func TestFourPartVersionsOrderNumerically(t *testing.T) {
 	if got, _ := m.Ceiling("11.1.0.9782"); got != "11.999999.999999.999999" {
 		t.Errorf("Ceiling = %s", got)
 	}
+	if got, ok := m.Ceiling("2.0.0-preview.1"); !ok || got != "2.999999.999999.999999" {
+		t.Errorf("a prerelease has no ceiling, so its row stays unorderable: %s, %v", got, ok)
+	}
 	pkgs := m.Parse("Package Id      Version          Commands\n-----------------------------------------\ndocfx           2.78.5           docfx   \n")
 	if len(pkgs) != 1 || pkgs[0].Name != "docfx" || pkgs[0].Bins[0] != "docfx" {
 		t.Errorf("Parse = %+v", pkgs)

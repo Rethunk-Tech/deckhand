@@ -7,8 +7,8 @@ import (
 
 // CompareDotted orders dotted numeric versions of any length (NuGet allows four parts).
 func CompareDotted(a, b string) (int, bool) {
-	x, ok1 := dottedNumbers(a)
-	y, ok2 := dottedNumbers(b)
+	x, ok1 := DottedNumbers(a)
+	y, ok2 := DottedNumbers(b)
 	if !ok1 || !ok2 {
 		return 0, false
 	}
@@ -30,7 +30,8 @@ func CompareDotted(a, b string) (int, bool) {
 	return 0, true
 }
 
-func dottedNumbers(v string) ([]int, bool) {
+// DottedNumbers splits a dotted numeric version into its parts.
+func DottedNumbers(v string) ([]int, bool) {
 	var out []int
 	for part := range strings.SplitSeq(v, ".") {
 		n, err := strconv.Atoi(part)

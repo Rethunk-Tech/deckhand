@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	semverish "github.com/Rethunk-Tech/go-semverish"
+
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
 	"github.com/Rethunk-Tech/deckhand/internal/web"
@@ -36,18 +38,6 @@ func (*Manager) Detect() bool { _, err := exec.LookPath("dotnet"); return err ==
 // Prefixes lists the global tools tree.
 func (m *Manager) Prefixes() []string { return []string{filepath.Join(m.home, ".dotnet", "tools")} }
 
-func numbers(v string) ([]int, bool) {
-	var out []int
-	for part := range strings.SplitSeq(v, ".") {
-		n, err := strconv.Atoi(part)
-		if err != nil {
-			return nil, false
-		}
-		out = append(out, n)
-	}
-	return out, len(out) > 0
-}
-
 // Compare orders dotted numeric versions of any length (NuGet allows four parts).
 // A prerelease sits below its release; prereleases of the same numbers follow semver.
 func (*Manager) Compare(a, b string) (int, bool) {
@@ -57,61 +47,22 @@ func (*Manager) Compare(a, b string) (int, bool) {
 	if !ok || c != 0 {
 		return c, ok
 	}
-	if ap == bp {
-		return 0, true
-	}
-	if ap == "" {
-		return 1, true
-	}
-	if bp == "" {
-		return -1, true
-	}
-	return cmpPre(ap, bp), true
+	// The numbers are equal, so semver decides on the prereleases alone.
+	return semverish.Compare("0.0.0"+ap, "0.0.0"+bp)
 }
 
+// splitPre cuts v before the "-" of its prerelease, which pre keeps.
 func splitPre(v string) (numeric, pre string) {
-	numeric, pre, _ = strings.Cut(v, "-")
-	return numeric, pre
-}
-
-func cmpPre(a, b string) int {
-	as, bs := strings.Split(a, "."), strings.Split(b, ".")
-	for i := range max(len(as), len(bs)) {
-		if i >= len(as) {
-			return -1
-		}
-		if i >= len(bs) {
-			return 1
-		}
-		an, aErr := strconv.Atoi(as[i])
-		bn, bErr := strconv.Atoi(bs[i])
-		switch {
-		case aErr == nil && bErr == nil:
-			if an != bn {
-				if an < bn {
-					return -1
-				}
-				return 1
-			}
-		case aErr == nil:
-			return -1
-		case bErr == nil:
-			return 1
-		default:
-			if as[i] != bs[i] {
-				if as[i] < bs[i] {
-					return -1
-				}
-				return 1
-			}
-		}
+	if i := strings.IndexByte(v, '-'); i >= 0 {
+		return v[:i], v[i:]
 	}
-	return 0
+	return v, ""
 }
 
 // Ceiling is the highest version within the first non-zero component, as for semver.
 func (*Manager) Ceiling(cur string) (string, bool) {
-	x, ok := numbers(cur)
+	numeric, _ := splitPre(cur)
+	x, ok := manager.DottedNumbers(numeric)
 	if !ok {
 		return "", false
 	}

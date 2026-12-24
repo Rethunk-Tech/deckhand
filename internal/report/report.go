@@ -598,6 +598,10 @@ func gateDecided(r *Row, ord ordering, rel *manager.Release, ceil, capMax string
 	if !rel.Outdated {
 		return false
 	}
+	if capMax != "" && rel.Target == r.Installed {
+		addFlag(r, "held")
+		return true
+	}
 	// A manager with no order of its own still has semver-shaped versions, except where they are
 	// commit hashes.
 	if _, ok := ord.Compare(r.Installed, r.Installed); !ok && r.Manager != "clone" && r.Manager != "flatpak" {

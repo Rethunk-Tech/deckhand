@@ -97,6 +97,21 @@ func (judge) Latest(context.Context, manager.Pkg, string) (manager.Release, erro
 	return manager.Release{Decided: true, Outdated: true, Target: "2.0.0", Overall: "2.0.0"}, nil
 }
 
+type unknownTargetJudge struct{ judge }
+
+func (unknownTargetJudge) Latest(context.Context, manager.Pkg, string) (manager.Release, error) {
+	return manager.Release{Decided: true, Outdated: true, Target: "1.0.0", Overall: "9.0.0"}, nil
+}
+
+func TestDecidedUnknownTargetRespectsHold(t *testing.T) {
+	t.Parallel()
+	m := unknownTargetJudge{judge: judge{id: "self", pkgs: []manager.Pkg{pkg("tool", "1.0.0")}}}
+	rep := collect(t, m, hold.File{Holds: []hold.Hold{{Tool: "tool", Max: "1.0.0"}}})
+	if len(rep.Actionable) != 0 || len(rep.Info) != 1 || !slices.Contains(rep.Info[0].Flags, "held") {
+		t.Errorf("held unknown target: %+v", rep)
+	}
+}
+
 func TestDecidedVerdictsKeepHoldsAndMajorGate(t *testing.T) {
 	t.Parallel()
 	m := judge{id: "j", pkgs: []manager.Pkg{pkg("tool", "1.9.0")}}

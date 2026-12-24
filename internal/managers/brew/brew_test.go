@@ -26,6 +26,10 @@ func TestBuildKeepsOnRequestAndOutdatedDependencies(t *testing.T) {
 	if v := brew.TapVersion("class X\n  version \"3.8.0-beta.11\"\n  url \"x/v9/\"\n"); v != "3.8.0-beta.11" {
 		t.Errorf("TapVersion = %q", v)
 	}
+	rev := "class X\n  version \"1.0.0\"\n  revision 1\n  bottle do\n    revision 9\n  end\n  resource \"x\" do\n    version \"9.9.9\"\n    revision 3\n  end\n"
+	if v := brew.TapVersion(rev); v != "1.0.0_1" {
+		t.Errorf("TapVersion revision = %q", v)
+	}
 }
 
 // fakeBrew puts a `brew` on PATH that only keeps a pin list in a scratch file, so the pin flow

@@ -188,14 +188,19 @@ func (m *Manager) bins(name, version string) []string {
 	return out
 }
 
-var versionRE = regexp.MustCompile(`(?m)^\s*version\s+"([^"]+)"`)
+var versionRE = regexp.MustCompile(`(?m)^  version\s+"([^"]+)"`)
+var revisionRE = regexp.MustCompile(`(?m)^  revision\s+(\d+)`)
 
-// TapVersion reads the version a tap formula declares.
+// TapVersion reads the version a tap formula declares, plus its own revision (_N).
 func TapVersion(ruby string) string {
-	if m := versionRE.FindStringSubmatch(ruby); m != nil {
-		return m[1]
+	m := versionRE.FindStringSubmatch(ruby)
+	if m == nil {
+		return ""
 	}
-	return ""
+	if r := revisionRE.FindStringSubmatch(ruby); r != nil {
+		return m[1] + "_" + r[1]
+	}
+	return m[1]
 }
 
 // Latest answers for a core formula from brew outdated, and for a tap formula from the tap's own

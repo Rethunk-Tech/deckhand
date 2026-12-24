@@ -50,18 +50,26 @@ func TestParseStripsTrailingCommaOnCommands(t *testing.T) {
 	}
 }
 
-func TestLatestDropsPrereleasesAndKeepsTheCeiling(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/docfx/index.json" {
+func TestLatestDropsUnlistedAndPrereleasesAndKeepsTheCeiling(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/docfx/index.json":
+			_, _ = io.WriteString(w, `{"items":[{"@id":"`+srv.URL+`/page1"},{"@id":"x","items":[
+				{"catalogEntry":{"version":"3.0.0-preview.1","listed":true}},
+				{"catalogEntry":{"version":"3.1.0+build","listed":true}},
+				{"catalogEntry":{"version":"3.2.0","listed":false}}]}]}`)
+		case "/page1":
+			_, _ = io.WriteString(w, `{"items":[{"catalogEntry":{"version":"2.78.5"}},{"catalogEntry":{"version":"2.79.0","listed":true}},
+				{"catalogEntry":{"version":"2.80.0","listed":false}}]}`)
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		_, _ = io.WriteString(w, `{"versions":["2.78.5","2.79.0","3.0.0-preview.1","3.1.0"]}`)
 	}))
 	defer srv.Close()
-	old := dotnet.FlatContainer
-	dotnet.FlatContainer = srv.URL
-	defer func() { dotnet.FlatContainer = old }()
+	old := dotnet.Registration
+	dotnet.Registration = srv.URL
+	defer func() { dotnet.Registration = old }()
 	m := dotnet.New()
 	p := manager.Pkg{Name: "DocFX", Version: "2.78.5"}
 	rel, err := m.Latest(t.Context(), p, "2.999999.999999.999999")

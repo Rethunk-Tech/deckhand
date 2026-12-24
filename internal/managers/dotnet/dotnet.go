@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -110,26 +111,52 @@ func (m *Manager) Parse(out string) []manager.Pkg {
 	return pkgs
 }
 
-// FlatContainer is NuGet's package index base; a var so tests can point it at a fake.
-var FlatContainer = "https://api.nuget.org/v3-flatcontainer"
+// Registration is NuGet's package metadata base; a var so tests can point it at a fake. Unlike the
+// flat-container index it says which versions their author unlisted.
+var Registration = "https://api.nuget.org/v3/registration5-gz-semver2"
 
-// Latest reads NuGet's flat-container index without prereleases (unless installed is one).
-func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (manager.Release, error) {
-	keepPre := strings.Contains(p.Version, "-")
-	vs, err := m.cache.Get(p.Name, func() ([]string, error) {
-		var doc struct {
-			Versions []string `json:"versions"`
+type registrationPage struct {
+	ID    string `json:"@id"`
+	Items []struct {
+		Entry struct {
+			Version string `json:"version"`
+			Listed  *bool  `json:"listed"`
+		} `json:"catalogEntry"`
+	} `json:"items"`
+}
+
+// listed reads every listed version of a package. NuGet inlines the pages of a small package and
+// only links those of a large one.
+func listed(ctx context.Context, name string) ([]string, error) {
+	var index struct {
+		Items []registrationPage `json:"items"`
+	}
+	if err := web.JSON(ctx, Registration+"/"+strings.ToLower(name)+"/index.json", "", &index); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, page := range index.Items {
+		if page.Items == nil {
+			if err := web.JSON(ctx, page.ID, "", &page); err != nil {
+				return nil, err
+			}
 		}
-		if err := web.JSON(ctx, FlatContainer+"/"+strings.ToLower(p.Name)+"/index.json", "", &doc); err != nil {
-			return nil, err
-		}
-		var out []string
-		for _, v := range doc.Versions {
-			if keepPre || !strings.Contains(v, "-") {
+		for _, it := range page.Items {
+			if it.Entry.Listed == nil || *it.Entry.Listed {
+				v, _, _ := strings.Cut(it.Entry.Version, "+") // build metadata is no part of the version
 				out = append(out, v)
 			}
 		}
-		return out, nil
+	}
+	return out, nil
+}
+
+// Latest reads NuGet's listed versions without prereleases (unless installed is one).
+func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (manager.Release, error) {
+	keepPre := strings.Contains(p.Version, "-")
+	vs, err := m.cache.Get(p.Name, func() ([]string, error) {
+		vs, err := listed(ctx, p.Name)
+		return slices.DeleteFunc(vs, func(v string) bool { return !keepPre && strings.Contains(v, "-") }), err
 	})
 	if err != nil {
 		return manager.Release{}, err

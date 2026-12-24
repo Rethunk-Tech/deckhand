@@ -21,7 +21,7 @@ deckhand install --dry-run  # then without it: install the missing listed tools
 ```
 
 `install` reads `[install.NAME]` tables from `~/.config/deckhand/tools.toml` or `tools.d/*.toml`.
-NAME is the binary; each table sets one of `go`, `uv`, `bun` or `cargo`:
+NAME is the binary; each table sets one of `go`, `uv`, `bun`, `cargo` or `release`:
 
 ```toml
 [install.gate]
@@ -29,7 +29,14 @@ go = "github.com/Rethunk-Tech/rethunk-gate-cli/cmd/gate"  # @latest unless a ver
 
 [install.repo-ops]
 uv = "git+https://github.com/Rethunk-Tech/repo-ops"
+
+[install.rgit]
+release = { repo = "Rethunk-Tech/rethunk-git-cli", version = "4.0.0", asset = "rgit-v4.0.0-linux-amd64", sha256 = "b7c10f36bb9e486737b1a18a9f95fb29b9dec18a3bde9a60c271ca25ae299528" }
 ```
+
+`release` downloads that asset (a bare executable, not an archive) from the GitHub release tagged `v`
+plus `version`, and places it in `~/.local/bin` only if its sha256 matches; otherwise nothing is
+installed.
 
 The package has no importable API: `deckhand` is a command, and `--json` is its interface.
 

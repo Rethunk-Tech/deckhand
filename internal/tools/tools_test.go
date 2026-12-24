@@ -87,6 +87,10 @@ func TestLoadInstallsWantsOneManager(t *testing.T) {
 	if _, err := tools.LoadInstalls(dir); err == nil {
 		t.Error("two managers must fail")
 	}
+	write(t, filepath.Join(dir, "tools.d", "x.toml"), "[install.a]\nrelease = { repo = \"o/a\", version = \"1\", asset = \"a\" }\n")
+	if _, err := tools.LoadInstalls(dir); err == nil {
+		t.Error("a release without sha256 must fail")
+	}
 }
 
 func FuzzLoad(f *testing.F) {

@@ -8,7 +8,7 @@ Notable changes to `deckhand`. The format follows
 
 ### Added
 
-- `deckhand install [--dry-run]` installs the `[install.NAME]` tools that are missing, through go, uv, bun or cargo.
+- `deckhand install [--dry-run]` installs the `[install.NAME]` tools that are missing, through go, uv, bun, cargo or a sha256-pinned GitHub release binary.
 
 ## [0.3.0] - 2026-12-22
 

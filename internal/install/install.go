@@ -1,5 +1,5 @@
-// Package install installs the listed tools that are missing, in user space, through go, uv, bun
-// or cargo. It never touches one that is present: updating is apply's job.
+// Package install installs the listed tools that are missing, in user space, through go, uv, bun,
+// cargo or a checksum-pinned release download. It never touches one that is present: updating is apply's job.
 package install
 
 import (
@@ -38,6 +38,8 @@ type Options struct {
 	Home   string
 	// Exec runs one command and returns its combined output; nil means sh.Combined.
 	Exec func(ctx context.Context, dir string, env []string, name string, args ...string) (string, error)
+	// Fetch opens a URL's body; nil means an HTTP GET.
+	Fetch func(ctx context.Context, url string) (io.ReadCloser, error)
 }
 
 // Run installs each missing tool and returns how many are still missing (held ones not counted).
@@ -45,10 +47,17 @@ func Run(ctx context.Context, w io.Writer, list map[string]tools.Install, o Opti
 	if o.Exec == nil {
 		o.Exec = sh.Combined
 	}
+	if o.Fetch == nil {
+		o.Fetch = get
+	}
 	dirs := binDirs(ctx, o)
 	missing := 0
 	for _, name := range slices.Sorted(maps.Keys(list)) {
-		mgr, argv := command(list[name])
+		rel := list[name].Release
+		mgr, argv := "release", []string(nil)
+		if rel == nil {
+			mgr, argv = command(list[name])
+		}
 		if path, onPath := find(name, dirs); path != "" {
 			if onPath {
 				fmt.Fprintf(w, "%s: present\n", name)
@@ -61,17 +70,27 @@ func Run(ctx context.Context, w io.Writer, list map[string]tools.Install, o Opti
 			fmt.Fprintf(w, "%s: held, not installed (deckhand hold --rm to allow)\n", name)
 			continue
 		}
-		if _, err := exec.LookPath(mgr); err != nil {
+		if _, err := exec.LookPath(mgr); rel == nil && err != nil {
 			fmt.Fprintf(w, "%s: needs %s; get it with: %s\n", name, mgr, prerequisite[mgr])
 			missing++
 			continue
 		}
 		if o.DryRun {
-			fmt.Fprintf(w, "%s: would run: %s\n", name, strings.Join(argv, " "))
+			if rel != nil {
+				fmt.Fprintf(w, "%s: would download: %s\n", name, rel.URL())
+			} else {
+				fmt.Fprintf(w, "%s: would run: %s\n", name, strings.Join(argv, " "))
+			}
 			missing++
 			continue
 		}
-		if err := one(ctx, o, name, argv, dirs, w); err != nil {
+		var err error
+		if rel != nil {
+			err = release(ctx, o, name, *rel, w)
+		} else {
+			err = one(ctx, o, name, argv, dirs, w)
+		}
+		if err != nil {
 			fmt.Fprintf(w, "%s: failed: %v\n", name, err)
 			missing++
 		}
@@ -88,15 +107,20 @@ func one(ctx context.Context, o Options, name string, argv, dirs []string, w io.
 		return err
 	}
 	path, onPath := find(name, dirs)
-	switch {
-	case path == "":
+	if path == "" {
 		return errors.New(strings.Join(argv, " ") + " succeeded but left no binary of that name: the table name must be the binary's")
+	}
+	installed(w, name, path, onPath)
+	return nil
+}
+
+func installed(w io.Writer, name, path string, onPath bool) {
+	switch {
 	case onPath:
 		fmt.Fprintf(w, "%s: installed\n", name)
 	default:
 		fmt.Fprintf(w, "%s: installed at %s; add %s to PATH\n", name, path, filepath.Dir(path))
 	}
-	return nil
 }
 
 func command(t tools.Install) (mgr string, argv []string) {

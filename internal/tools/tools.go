@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -51,6 +52,27 @@ type Install struct {
 	UV    string `toml:"uv"`
 	Bun   string `toml:"bun"`
 	Cargo string `toml:"cargo"`
+	// Release is a GitHub release binary, placed in ~/.local/bin once its checksum matches.
+	Release *Release `toml:"release"`
+}
+
+// Release pins one asset, a bare executable, of the GitHub release tagged "v"+Version.
+type Release struct {
+	Repo    string `toml:"repo"`
+	Version string `toml:"version"`
+	Asset   string `toml:"asset"`
+	SHA256  string `toml:"sha256"`
+}
+
+// URL is where the pinned asset is downloaded from.
+func (r Release) URL() string {
+	return "https://github.com/" + r.Repo + "/releases/download/v" + r.Version + "/" + r.Asset
+}
+
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func (r Release) valid() bool {
+	return r.Repo != "" && r.Version != "" && r.Asset != "" && sha256Hex.MatchString(r.SHA256)
 }
 
 type file struct {
@@ -131,8 +153,15 @@ func LoadInstalls(dir string) (map[string]Install, error) {
 		}
 		for name, in := range f.Install {
 			set := slices.DeleteFunc([]string{in.Go, in.UV, in.Bun, in.Cargo}, func(s string) bool { return s == "" })
-			if len(set) != 1 || strings.HasPrefix(set[0], "-") || name != filepath.Base(name) {
-				return nil, fmt.Errorf("%s: install %q needs a plain binary name and exactly one of go, uv, bun or cargo", p, name)
+			methods := len(set)
+			if in.Release != nil {
+				methods++
+			}
+			if methods != 1 || (len(set) == 1 && strings.HasPrefix(set[0], "-")) || name != filepath.Base(name) {
+				return nil, fmt.Errorf("%s: install %q needs a plain binary name and exactly one of go, uv, bun, cargo or release", p, name)
+			}
+			if in.Release != nil && !in.Release.valid() {
+				return nil, fmt.Errorf("%s: install %q: release needs repo, version, asset and sha256 (64 lowercase hex)", p, name)
 			}
 			if prev, dup := seen[name]; dup {
 				return nil, fmt.Errorf("install %q is in both %s and %s", name, prev, p)

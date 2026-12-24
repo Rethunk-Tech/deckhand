@@ -41,13 +41,9 @@ func (*Manager) ID() string { return "uv" }
 // Detect reports whether uv is on PATH.
 func (*Manager) Detect() bool { _, err := exec.LookPath("uv"); return err == nil }
 
-// Prefixes lists uv's tool tree.
+// Prefixes lists uv's tool and Python trees, never a parent: UV_TOOL_DIR may sit in the home itself.
 func (*Manager) Prefixes() []string {
-	a, b := filepath.Dir(manager.UVToolDir()), filepath.Dir(manager.UVPythonInstallDir())
-	if a == b {
-		return []string{a}
-	}
-	return []string{a, b}
+	return []string{manager.UVToolDir(), manager.UVPythonInstallDir()}
 }
 
 // Compare orders PEP 440 versions.
@@ -97,7 +93,7 @@ func (m *Manager) Parse(out string) []manager.Pkg {
 			}
 			continue
 		}
-		if strings.Contains(line, "[required:") && !strings.Contains(line, "]") && i+1 < len(lines) {
+		if strings.Contains(line, "[required:") && !strings.HasSuffix(line, "]") && i+1 < len(lines) {
 			i++
 			line += strings.TrimSpace(lines[i])
 		}
@@ -427,7 +423,7 @@ func (m *Manager) pythons(ctx context.Context) []manager.Pkg {
 		seen[minor] = true
 		name := "python" + minor
 		p := manager.Pkg{Name: name, Version: e.Version, Meta: map[string]string{"python": minor}, Paths: map[string]string{}}
-		if link := filepath.Join(manager.UVToolBinDir(), name); lexists(link) {
+		if link := filepath.Join(manager.UVPythonBinDir(), name); lexists(link) {
 			p.Bins = []string{name}
 			p.Paths[name] = link
 		}

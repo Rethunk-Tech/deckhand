@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -17,12 +18,14 @@ import (
 // Manager is the bun global-package manager.
 type Manager struct {
 	cache manager.Cache
-	home  string
+	home  string // Holds ~/.npmrc.
+	root  string // BUN_INSTALL.
 }
 
 // New returns the manager rooted at BUN_INSTALL.
 func New() *Manager {
-	return &Manager{home: manager.BunInstall()}
+	home, _ := os.UserHomeDir()
+	return &Manager{home: home, root: manager.BunInstall()}
 }
 
 // ID is the manager id used in MANAGER: and JSON.
@@ -32,7 +35,7 @@ func (*Manager) ID() string { return "bun" }
 func (*Manager) Detect() bool { _, err := exec.LookPath("bun"); return err == nil }
 
 // Prefixes lists bun's global tree.
-func (m *Manager) Prefixes() []string { return []string{m.home} }
+func (m *Manager) Prefixes() []string { return []string{m.root} }
 
 // Installed parses `bun pm ls -g`.
 func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
@@ -58,7 +61,7 @@ func (m *Manager) Parse(out string) []manager.Pkg {
 		}
 		name, ver := spec[:at], spec[at+1:]
 		p := manager.Pkg{Name: name, Version: ver, Paths: map[string]string{}, Meta: map[string]string{}}
-		root := filepath.Join(m.home, "install", "global", "node_modules", filepath.FromSlash(name))
+		root := filepath.Join(m.root, "install", "global", "node_modules", filepath.FromSlash(name))
 		p.Meta["pkgjson"] = filepath.Join(root, "package.json")
 		for _, b := range npmreg.BinNames(npmreg.Read(p.Meta["pkgjson"]), name) {
 			p.Bins = append(p.Bins, b)

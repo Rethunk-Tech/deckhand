@@ -18,6 +18,7 @@ func TestDirResolversPreferEnvironment(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("BUN_INSTALL", "")
 	t.Setenv("BUN_INSTALL_BIN", "")
+	t.Setenv("UV_PYTHON_BIN_DIR", "")
 
 	if got, want := CargoHome(), filepath.Join(root, ".cargo"); got != want {
 		t.Errorf("CargoHome default %s", got)
@@ -62,6 +63,13 @@ func TestDirResolversPreferEnvironment(t *testing.T) {
 	t.Setenv("UV_TOOL_BIN_DIR", filepath.Join(root, "uvbin"))
 	if UVToolBinDir() != filepath.Join(root, "uvbin") {
 		t.Errorf("UV_TOOL_BIN_DIR %s", UVToolBinDir())
+	}
+	if UVPythonBinDir() != filepath.Join(root, "xdgbin") {
+		t.Errorf("UV_TOOL_BIN_DIR must not move Pythons: %s", UVPythonBinDir())
+	}
+	t.Setenv("XDG_BIN_HOME", "")
+	if UVPythonBinDir() != filepath.Join(root, "bin") {
+		t.Errorf("uv falls back to XDG_DATA_HOME/../bin, got %s", UVPythonBinDir())
 	}
 	if UVToolDir() != filepath.Join(root, "xdgdata", "uv", "tools") {
 		t.Errorf("XDG_DATA_HOME tool dir %s", UVToolDir())

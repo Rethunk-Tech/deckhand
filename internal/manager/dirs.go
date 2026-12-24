@@ -36,13 +36,14 @@ func RustupHome() string {
 	return envOr("RUSTUP_HOME", filepath.Join(home(), ".rustup"))
 }
 
-// UVToolBinDir is UV_TOOL_BIN_DIR, else XDG_BIN_HOME, else ~/.local/bin.
-func UVToolBinDir() string {
-	if v := os.Getenv("UV_TOOL_BIN_DIR"); v != "" {
-		return v
-	}
-	return envOr("XDG_BIN_HOME", filepath.Join(home(), ".local", "bin"))
-}
+// UVToolBinDir is UV_TOOL_BIN_DIR, else uv's shared executable directory.
+func UVToolBinDir() string { return envOr("UV_TOOL_BIN_DIR", uvBinDir()) }
+
+// UVPythonBinDir is UV_PYTHON_BIN_DIR, else uv's shared executable directory.
+func UVPythonBinDir() string { return envOr("UV_PYTHON_BIN_DIR", uvBinDir()) }
+
+// uvBinDir is XDG_BIN_HOME, else $XDG_DATA_HOME/../bin, which defaults to ~/.local/bin.
+func uvBinDir() string { return envOr("XDG_BIN_HOME", filepath.Join(xdgData(), "..", "bin")) }
 
 // UVToolDir is UV_TOOL_DIR, else $XDG_DATA_HOME/uv/tools (XDG_DATA_HOME defaulting to ~/.local/share).
 func UVToolDir() string {

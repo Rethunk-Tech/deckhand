@@ -326,7 +326,7 @@ func (r Row) Pkg() manager.Pkg { return r.pkg }
 func heldTools(rows []Row, o Options) map[string][]string {
 	out := map[string][]string{}
 	for _, r := range rows {
-		if h, ok := o.Holds.Find(r.Manager, r.Tool, r.Bins...); ok && !h.Expired(o.Now) {
+		if h, ok := o.Holds.Find(o.Now, r.Manager, r.Tool, r.Bins...); ok && !h.Expired(o.Now) {
 			out[r.Manager] = append(out[r.Manager], r.Tool)
 		}
 	}
@@ -521,7 +521,7 @@ func resolve(ctx context.Context, m manager.Manager, r *Row, o Options, t *timin
 		r.Note = joinNote(r.Note, r.pkg.Meta["ghost_fix"])
 		return nil
 	}
-	h, held := o.Holds.Find(r.Manager, r.Tool, r.Bins...)
+	h, held := o.Holds.Find(o.Now, r.Manager, r.Tool, r.Bins...)
 	if held && h.Expired(o.Now) {
 		addFlag(r, "hold-expired")
 		held = false

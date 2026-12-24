@@ -66,7 +66,7 @@ func Run(ctx context.Context, w io.Writer, list map[string]tools.Install, o Opti
 			}
 			continue
 		}
-		if h, ok := o.Holds.Find(mgr, name); ok && !h.Expired(time.Now()) {
+		if h, ok := o.Holds.Find(time.Now(), mgr, name); ok && !h.Expired(time.Now()) {
 			fmt.Fprintf(w, "%s: held, not installed (deckhand hold --rm to allow)\n", name)
 			continue
 		}

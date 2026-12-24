@@ -3,6 +3,8 @@ package hold_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,10 +25,10 @@ func TestRoundTripFindAndExpiry(t *testing.T) {
 	if err != nil || len(got.Holds) != 2 {
 		t.Fatalf("Load = %+v, %v", got, err)
 	}
-	if h, _ := got.Find("uv", "ruff"); !h.Skip {
+	if h, _ := got.Find(time.Now(), "uv", "ruff"); !h.Skip {
 		t.Error("the manager-qualified hold wins")
 	}
-	if h, _ := got.Find("bun", "ruff"); h.Max != "0.17.9" {
+	if h, _ := got.Find(time.Now(), "bun", "ruff"); h.Max != "0.17.9" {
 		t.Errorf("manager-less hold = %+v", h)
 	}
 	if !(hold.Hold{Until: "2026-01-01"}).Expired(time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)) {
@@ -60,6 +62,37 @@ func TestUntilLocalDayAndInvalidDate(t *testing.T) {
 	}
 }
 
+func TestALiveHoldBeatsAnExpiredOne(t *testing.T) {
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	f := hold.File{Holds: []hold.Hold{{Manager: "uv", Tool: "ruff", Max: "1.0", Until: "2020-01-01"}, {Tool: "ruff", Skip: true}}}
+	if h, ok := f.Find(now, "uv", "ruff"); !ok || !h.Skip {
+		t.Errorf("Find = %+v, want the live skip", h)
+	}
+	f.Holds = f.Holds[:1]
+	if h, ok := f.Find(now, "uv", "ruff"); !ok || !h.Expired(now) {
+		t.Errorf("Find = %+v, %v: an expired hold alone is still reported", h, ok)
+	}
+}
+
+func TestConcurrentEditsKeepEveryHold(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new", "holds.toml")
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Go(func() {
+			if err := hold.Edit(path, func(f *hold.File) error {
+				f.Set(hold.Hold{Tool: strconv.Itoa(i), Skip: true})
+				return nil
+			}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if f, err := hold.Load(path); err != nil || len(f.Holds) != 20 {
+		t.Errorf("%d holds, %v; want 20", len(f.Holds), err)
+	}
+}
+
 func FuzzLoad(f *testing.F) {
 	for _, seed := range []string{
 		"[[hold]]\ntool = \"ruff\"\nmax = \"0.17.8\"\nuntil = \"2026-01-01\"\n",
@@ -77,7 +110,7 @@ func FuzzLoad(f *testing.F) {
 		if err != nil {
 			return
 		}
-		got.Find("uv", "ruff")
+		got.Find(time.Now(), "uv", "ruff")
 		if err := hold.Save(filepath.Join(t.TempDir(), "out.toml"), got); err != nil {
 			t.Fatal(err)
 		}

@@ -88,8 +88,39 @@ func (h Hold) Expired(now time.Time) bool {
 	return err == nil && !now.Before(t.AddDate(0, 0, 1))
 }
 
-// Find returns the hold for a tool: an exact manager match wins over a manager-less one.
-func (f *File) Find(manager, tool string, aliases ...string) (Hold, bool) {
+// Edit applies change to the holds at path under a lock, so a concurrent edit is not lost.
+func Edit(path string, change func(*File) error) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return fmt.Errorf("create config dir: %w", err)
+	}
+	release, err := lock(path + ".lock")
+	if err != nil {
+		return err
+	}
+	defer release()
+	f, err := Load(path)
+	if err != nil {
+		return err
+	}
+	if err := change(&f); err != nil {
+		return err
+	}
+	return Save(path, f)
+}
+
+// Find returns the hold for a tool: one live at now wins over an expired one, then an exact manager
+// match over a manager-less one. An expired hold is returned only when nothing live matches.
+func (f *File) Find(now time.Time, manager, tool string, aliases ...string) (Hold, bool) {
+	rank := func(h Hold) int {
+		r := 0
+		if !h.Expired(now) {
+			r = 2
+		}
+		if h.Manager != "" {
+			r++
+		}
+		return r
+	}
 	var best Hold
 	found := false
 	for _, h := range f.Holds {
@@ -99,7 +130,7 @@ func (f *File) Find(manager, tool string, aliases ...string) (Hold, bool) {
 		if h.Manager != "" && h.Manager != manager {
 			continue
 		}
-		if !found || (h.Manager != "" && best.Manager == "") {
+		if !found || rank(h) > rank(best) {
 			best, found = h, true
 		}
 	}

@@ -199,15 +199,13 @@ func runHold(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err != nil {
 		return err
 	}
-	f, err := hold.Load(path)
-	if err != nil {
-		return err
-	}
 	if rm {
-		if !f.Remove(mgr, tool) {
-			return usageError{"no hold for " + pos[0]}
-		}
-		return hold.Save(path, f)
+		return hold.Edit(path, func(f *hold.File) error {
+			if !f.Remove(mgr, tool) {
+				return usageError{"no hold for " + pos[0]}
+			}
+			return nil
+		})
 	}
 	h := hold.Hold{Tool: tool, Manager: mgr, Skip: skip, Reason: reason, Until: until}
 	var checked holdCheck
@@ -229,8 +227,7 @@ func runHold(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			return usageError{"--until wants an ISO date (2006-01-02)"}
 		}
 	}
-	f.Set(h)
-	if err := hold.Save(path, f); err != nil {
+	if err := hold.Edit(path, func(f *hold.File) error { f.Set(h); return nil }); err != nil {
 		return err
 	}
 	warnHold(ctx, stderr, pos[0], h.Max, checked)

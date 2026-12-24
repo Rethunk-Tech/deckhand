@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	semverish "github.com/Rethunk-Tech/go-semverish"
 	"github.com/Rethunk-Tech/go-safefs"
+	semverish "github.com/Rethunk-Tech/go-semverish"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
@@ -188,8 +188,10 @@ func (m *Manager) bins(name, version string) []string {
 	return out
 }
 
-var versionRE = regexp.MustCompile(`(?m)^  version\s+"([^"]+)"`)
-var revisionRE = regexp.MustCompile(`(?m)^  revision\s+(\d+)`)
+var (
+	versionRE  = regexp.MustCompile(`(?m)^  version\s+"([^"]+)"`)
+	revisionRE = regexp.MustCompile(`(?m)^  revision\s+(\d+)`)
+)
 
 // TapVersion reads the version a tap formula declares, plus its own revision (_N).
 func TapVersion(ruby string) string {
@@ -341,7 +343,10 @@ func (m *Manager) recorded() (prior []string, stale bool) {
 func (m *Manager) parseRecord() (prior []string, stale bool, err error) {
 	b, err := os.ReadFile(m.state)
 	if err != nil {
-		return nil, false, nil
+		if os.IsNotExist(err) {
+			return nil, false, nil
+		}
+		return nil, false, err
 	}
 	var st pinState
 	if json.Unmarshal(b, &st) != nil {

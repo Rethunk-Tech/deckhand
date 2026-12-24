@@ -140,6 +140,7 @@ Notable changes to `deckhand`. The format follows
 - dnf: non-root dnf5 failed repo_gpgcheck repos with "Signing key not found"; the keys root imported are copied into the user cache before check-update.
 - npm updates of a package published to another registry (GitHub Packages) install from that registry with its token.
 - GitHub Packages lookups use the gh keyring login before a narrower `GITHUB_TOKEN`.
+- Clone builds pass the clone path as `SRC_HOME`, `GOBIN` only for Go repos and `PREFIX` only for others, keep a uv tool's python and extras on reinstall, check a non-Go staged binary reports the new commit, and read a dirty build of an older commit as outdated.
 
 - brew `_N` revisions are ordered in holds, major detection and tap compares; a dependency upgraded by apply no longer reports FAIL.
 - `deckhand hold TOOL VERSION` on an unqualified skip-only tool exits 2; SIGTERM stops apply like SIGINT; a failed brew pin skips that manager's updates.
@@ -147,19 +148,3 @@ Notable changes to `deckhand`. The format follows
 - Report: unowned binaries show `unresearched`, `+build` pairs and failed lookups are info, duplicates name the first on PATH, a failing dnf repo marks the report degraded, and a qualified unknown tool on a failed manager exits 3.
 
 [Unreleased]: https://github.com/Rethunk-Tech/deckhand/commits/main
-
-### Fixed
-- Text output is a table aligned per section, with the home directory shown as `~`.
-- report: a verdict a manager decides itself (self, android, bun) now honours hold ceilings and the major gate, so `apply` no longer crosses a hold or a major.
-- cargo: updates fall back to `cargo install NAME@VERSION` when cargo-binstall is not on PATH.
-- npm: globals installed into brew's prefix are reported again; only what brew's node formula ships (npm, node-gyp, corepack) stays with brew.
-- go: `apply` reinstalls with the `-tags` recorded in each binary's build info.
-- go: a module row reports the lowest version among its binaries, so an older sibling is no longer hidden.
-- go and the pinned Go toolchain run `go env` from `/`, so the working directory's module `go` and `toolchain` lines no longer change the result or trigger a download.
-- rustup: `rustup check` lines match case-insensitively (1.29 prints `update available`), and only version-named toolchains are `pinned`; a failed check leaves channels with latest unknown and marks the report degraded.
-- rustup rows stay listed when `rustup check` cannot reach the network, with latest unknown.
-- Up-to-date system and nightly rows count as current, self-updating uv tools show their latest, and GitHub release lookups authenticate through gh (the anonymous API limit left Mortar unknown).
-- npm updates of a package published to another registry (GitHub Packages) install from that registry with its token.
-- GitHub Packages lookups use the gh keyring login before a narrower `GITHUB_TOKEN`.
-
-- Clone builds pass the clone path as `SRC_HOME`, `GOBIN` only for Go repos and `PREFIX` only for others, keep a uv tool's python and extras on reinstall, check a non-Go staged binary reports the new commit, and read a dirty build of an older commit as outdated.

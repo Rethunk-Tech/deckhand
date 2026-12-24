@@ -55,12 +55,14 @@ func Text(ctx context.Context, url string) (string, error) {
 	return string(b), nil
 }
 
+var (
+	githubAuthOnce sync.Once
+	githubAuth     string
+)
+
 // GitHubAuth returns a Bearer header from gh, or empty: the keyring login first, since a
 // GITHUB_TOKEN in the env is often narrower (no read:packages), then whatever gh serves.
 // The unauthenticated API allows 60 calls an hour, which a few reports exhaust.
-var githubAuthOnce sync.Once
-var githubAuth string
-
 func GitHubAuth(ctx context.Context) string {
 	githubAuthOnce.Do(func() {
 		for _, env := range [][]string{{"GITHUB_TOKEN=", "GH_TOKEN="}, nil} {

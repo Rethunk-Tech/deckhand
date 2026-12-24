@@ -18,7 +18,7 @@ cannot resolve that check from PATH.
 - A manager that judges outdatedness itself (git ancestry) returns `Release.Decided`; the report
   never orders its versions. Registry managers are ordered by `go-semverish`, or PEP 440 for uv.
 - The report never writes outside `~/.cache/deckhand` (dnf also seeds `~/.cache/libdnf5`); `hold` is the only writer of `holds.toml`.
-- Nothing runs a binary except a clone-owned ELF with `--version`: unresearched tools are never executed.
+- Nothing runs an unresearched PATH binary. A clone-owned ELF may be invoked with `--version`, configured version/latest/update commands run as written in tools.toml, and an AppImage is extracted or hashed, never launched as the app.
 - Prereleases are dropped from every registry lookup unless the installed version is one.
 - A 4xx lookup is that row's problem; any other failure marks the manager `latest_error`.
 - Every web lookup asks the server each run (ETag or Last-Modified revalidation); a cached answer is

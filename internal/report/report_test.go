@@ -1,7 +1,9 @@
 package report_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -12,6 +14,33 @@ import (
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/report"
 )
+
+type panicManager struct{ table }
+
+func (panicManager) Installed(context.Context) ([]manager.Pkg, error) { panic("broken") }
+
+func TestJSONKeysAndInstalledPanic(t *testing.T) {
+	t.Parallel()
+	rep, err := report.Collect(t.Context(), report.Options{Managers: []manager.Manager{
+		panicManager{table{id: "broken"}}, table{id: "working"},
+	}})
+	if err != nil || !rep.Degraded || len(rep.Managers) != 2 || !strings.Contains(rep.Managers[0].Error, "panic: broken") {
+		t.Fatalf("panic report = %+v, %v", rep, err)
+	}
+	var buf bytes.Buffer
+	if err := report.WriteJSON(&buf, rep); err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(buf.Bytes(), &keys); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"actionable", "major", "info", "current", "managers", "degraded"} {
+		if _, ok := keys[k]; !ok {
+			t.Errorf("missing JSON key %s", k)
+		}
+	}
+}
 
 // table is a manager over fixed versions: the report's bucketing is pure logic, the managers' real
 // CLIs are exercised in their own packages.

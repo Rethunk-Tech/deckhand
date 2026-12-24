@@ -17,6 +17,27 @@ import (
 	"github.com/Rethunk-Tech/deckhand/internal/managers/gomgr"
 )
 
+func TestRetractedVersionsAreNotOffered(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/example.com/r/@v/list":
+			fmt.Fprint(w, "v1.0.0\nv1.1.0\n")
+		case "/example.com/r/@v/v1.1.0.mod":
+			fmt.Fprint(w, "module example.com/r\n\nretract v1.1.0\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	old := gomgr.ProxyURL
+	gomgr.ProxyURL = srv.URL
+	t.Cleanup(func() { gomgr.ProxyURL = old })
+	rel, err := gomgr.New().Latest(t.Context(), manager.Pkg{Name: "example.com/r", Version: "v1.0.0"}, "")
+	if err != nil || rel.Target != "v1.0.0" {
+		t.Fatalf("Latest = %+v, %v (retracted v1.1.0 must not be offered)", rel, err)
+	}
+}
+
 func TestIncompatibleMajorsDroppedUnlessInstalled(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -72,7 +93,7 @@ func TestPrivateNestedModuleUsesSubdirTags(t *testing.T) {
 	}
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", args...)
+		cmd := exec.CommandContext(t.Context(), "git", args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -109,7 +130,7 @@ func TestPrivatePrereleaseSeesNewerPrereleases(t *testing.T) {
 	}
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", args...)
+		cmd := exec.CommandContext(t.Context(), "git", args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 		if out, err := cmd.CombinedOutput(); err != nil {

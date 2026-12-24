@@ -56,7 +56,9 @@ func (m *Manager) Prefixes() []string {
 // Run from / so a module's go and toolchain lines never change the host answer.
 func (m *Manager) goEnv(ctx context.Context, key string) string {
 	if v, ok := m.env.Load(key); ok {
-		return v.(string)
+		if s, ok := v.(string); ok {
+			return s
+		}
 	}
 	out, err := sh.Run(ctx, "/", nil, "go", "env", key)
 	if err != nil {
@@ -64,8 +66,11 @@ func (m *Manager) goEnv(ctx context.Context, key string) string {
 	} else {
 		out = strings.TrimSpace(out)
 	}
-	actual, _ := m.env.LoadOrStore(key, out)
-	return actual.(string)
+	actual, loaded := m.env.LoadOrStore(key, out)
+	if s, ok := actual.(string); ok && loaded {
+		return s
+	}
+	return out
 }
 
 func (m *Manager) binDir(ctx context.Context) (string, error) {

@@ -108,7 +108,10 @@ func (c *cache) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, rerr
 		}
 		if len(body) > maxBody {
-			resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), resp.Body))
+			resp.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.MultiReader(bytes.NewReader(body), resp.Body), resp.Body}
 			return resp, nil
 		}
 		_ = resp.Body.Close()

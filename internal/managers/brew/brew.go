@@ -350,7 +350,7 @@ func (m *Manager) parseRecord() (prior []string, stale bool, err error) {
 	}
 	var st pinState
 	if json.Unmarshal(b, &st) != nil {
-		return nil, true, fmt.Errorf("parse brew pin record %s", m.state)
+		return nil, true, fmt.Errorf("the brew pin record %s is damaged: check `brew list --pinned`, then delete it", m.state)
 	}
 	return st.Prior, true, nil
 }

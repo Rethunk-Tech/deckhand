@@ -90,8 +90,7 @@ func Dir() (string, error) {
 	return filepath.Join(dir, "deckhand"), nil
 }
 
-// Load reads dir/tools.toml and dir/tools.d/*.toml. A drop-in beats tools.toml per tool; a tool
-// named by two drop-ins is an error, since each tool has one home.
+// configFiles lists tools.toml, then the sorted drop-ins: later files are read over earlier ones.
 func configFiles(dir string) ([]string, error) {
 	drops, err := filepath.Glob(filepath.Join(dir, "tools.d", "*.toml"))
 	if err != nil {
@@ -101,6 +100,8 @@ func configFiles(dir string) ([]string, error) {
 	return append([]string{filepath.Join(dir, "tools.toml")}, drops...), nil
 }
 
+// Load reads dir/tools.toml and dir/tools.d/*.toml. A drop-in beats tools.toml per tool; a tool
+// named by two drop-ins is an error, since each tool has one home.
 func Load(dir string) (map[string]Tool, error) {
 	out := map[string]Tool{}
 	files, err := configFiles(dir)

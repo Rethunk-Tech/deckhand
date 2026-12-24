@@ -14,7 +14,7 @@ deckhand --json --all     # every tool, machine-readable
 deckhand uv:ruff          # one tool of one manager
 deckhand --managers       # which managers were detected
 deckhand hold uv:ruff 0.17.8 --reason "0.18 breaks lint" --until 2027-03-01
-deckhand hold clone:canon --skip
+deckhand hold clone:widget --skip
 deckhand hold --rm uv:ruff
 deckhand hold             # list holds
 deckhand install --dry-run  # then without it: install the missing listed tools

@@ -54,6 +54,13 @@ func Load(path string) (File, error) {
 	if err := dec.Decode(&f); err != nil {
 		return File{}, fmt.Errorf("parse %s: %w", path, err)
 	}
+	for _, h := range f.Holds {
+		if h.Until != "" {
+			if _, err := time.Parse(dateLayout, h.Until); err != nil {
+				return File{}, fmt.Errorf("parse %s: invalid until for %s: %w", path, h.Tool, err)
+			}
+		}
+	}
 	return f, nil
 }
 
@@ -77,8 +84,8 @@ func (h Hold) Expired(now time.Time) bool {
 	if h.Until == "" {
 		return false
 	}
-	t, err := time.Parse(dateLayout, h.Until)
-	return err == nil && now.After(t.AddDate(0, 0, 1))
+	t, err := time.ParseInLocation(dateLayout, h.Until, now.Location())
+	return err == nil && !now.Before(t.AddDate(0, 0, 1))
 }
 
 // Find returns the hold for a tool: an exact manager match wins over a manager-less one.

@@ -44,6 +44,22 @@ func TestLoadMissingIsEmpty(t *testing.T) {
 	}
 }
 
+func TestUntilLocalDayAndInvalidDate(t *testing.T) {
+	loc := time.FixedZone("local", -7*60*60)
+	h := hold.Hold{Until: "2027-03-01"}
+	if h.Expired(time.Date(2027, 3, 1, 18, 0, 0, 0, loc)) ||
+		!h.Expired(time.Date(2027, 3, 2, 0, 0, 0, 0, loc)) {
+		t.Error("hold must expire at the end of the local date")
+	}
+	path := filepath.Join(t.TempDir(), "holds.toml")
+	if err := os.WriteFile(path, []byte("[[hold]]\ntool = 'x'\nuntil = 'not-a-date'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hold.Load(path); err == nil {
+		t.Error("invalid until date accepted")
+	}
+}
+
 func FuzzLoad(f *testing.F) {
 	for _, seed := range []string{
 		"[[hold]]\ntool = \"ruff\"\nmax = \"0.17.8\"\nuntil = \"2026-01-01\"\n",

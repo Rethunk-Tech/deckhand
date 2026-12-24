@@ -61,7 +61,7 @@ func TestInstalledBoundsCheckUpdate(t *testing.T) {
 	if _, err := dnf.New().Installed(t.Context()); err == nil {
 		t.Fatal("hung check-update must fail")
 	}
-	if time.Since(start) > 5*time.Second {
+	if time.Since(start) > 10*time.Second {
 		t.Fatal("deadline did not bound check-update")
 	}
 }

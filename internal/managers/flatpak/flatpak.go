@@ -63,7 +63,7 @@ func Parse(out string) []manager.Pkg {
 func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.Release, error) {
 	inst := p.Meta["installation"]
 	lines, err := m.cache.Get("updates:"+inst, func() ([]string, error) {
-		out, err := sh.Run(ctx, "", nil, "flatpak", "remote-ls", "--updates", "--"+inst, "--columns=ref,commit")
+		out, err := sh.Run(ctx, "", nil, "flatpak", "remote-ls", "--updates", installationFlag(inst), "--columns=ref,commit")
 		if err != nil {
 			return nil, fmt.Errorf("flatpak remote-ls: %w", err)
 		}
@@ -91,11 +91,18 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.
 // Update runs `flatpak update --INSTALLATION --noninteractive REF`; a refused system update names the sudo line.
 func (*Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, error) {
 	inst, ref := p.Meta["installation"], p.Meta["ref"]
-	out, err := sh.Combined(ctx, "", nil, "flatpak", "update", "--"+inst, "--noninteractive", ref)
+	out, err := sh.Combined(ctx, "", nil, "flatpak", "update", installationFlag(inst), "--noninteractive", ref)
 	if err != nil && inst == "system" {
 		return out + "\nrun: sudo flatpak update --system -y " + ref, err
 	}
 	return out, err
+}
+
+func installationFlag(inst string) string {
+	if inst == "user" || inst == "system" {
+		return "--" + inst
+	}
+	return "--installation=" + inst
 }
 
 // sameBuildOCI reports whether an oci+ remote's ref is the installed build: such remotes republish
@@ -105,12 +112,12 @@ func (m *Manager) sameBuildOCI(ctx context.Context, p manager.Pkg, listedRef str
 	if origin == "" {
 		return false
 	}
-	urls, err := sh.Run(ctx, "", nil, "flatpak", "remotes", "--"+inst, "--columns=name,url")
+	urls, err := sh.Run(ctx, "", nil, "flatpak", "remotes", installationFlag(inst), "--columns=name,url")
 	if err != nil || !OCIRemote(urls, origin) {
 		return false
 	}
-	remote, err1 := sh.Run(ctx, "", nil, "flatpak", "remote-info", "--"+inst, origin, listedRef)
-	local, err2 := sh.Run(ctx, "", nil, "flatpak", "info", "--"+inst, p.Meta["ref"])
+	remote, err1 := sh.Run(ctx, "", nil, "flatpak", "remote-info", installationFlag(inst), origin, listedRef)
+	local, err2 := sh.Run(ctx, "", nil, "flatpak", "info", installationFlag(inst), p.Meta["ref"])
 	if err1 != nil || err2 != nil {
 		return false
 	}

@@ -1,12 +1,40 @@
 package flatpak_test
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/flatpak"
 )
+
+func TestLatestUsesInstallationEqualsForCustomNames(t *testing.T) {
+	bin := t.TempDir()
+	capPath := filepath.Join(t.TempDir(), "args")
+	script := "#!/bin/sh\necho \"$*\" >> " + capPath + "\n" +
+		"case \"$1\" in\n" +
+		"list) printf 'org.x.App\\textra\\taaa\\n' ;;\n" +
+		"remote-ls) printf 'app/org.x.App\\tbbb\\n' ;;\n" +
+		"esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "flatpak"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	m := flatpak.New()
+	if _, err := m.Latest(t.Context(), manager.Pkg{
+		Name: "extra/org.x.App", Version: "aaa",
+		Meta: map[string]string{"ref": "org.x.App", "installation": "extra"},
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(capPath)
+	if !strings.Contains(string(got), "--installation=extra") {
+		t.Fatalf("argv = %q", got)
+	}
+}
 
 func TestParseKeysByInstallation(t *testing.T) {
 	t.Parallel()

@@ -5,9 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/version"
 	"os/exec"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -50,22 +50,16 @@ func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	return []manager.Pkg{{Name: "go", Version: strings.TrimPrefix(strings.TrimSpace(out), "go")}}, nil
 }
 
-// newer reports whether dotted version a is above b ("1.27" and "1.27.5" both occur).
-func newer(a, b string) bool {
-	x, y := strings.Split(a, "."), strings.Split(b, ".")
-	for i := range max(len(x), len(y)) {
-		var p, q int
-		if i < len(x) {
-			p, _ = strconv.Atoi(x[i])
-		}
-		if i < len(y) {
-			q, _ = strconv.Atoi(y[i])
-		}
-		if p != q {
-			return p > q
-		}
+func goVer(s string) string {
+	if i := strings.IndexByte(s, ' '); i >= 0 {
+		s = s[:i]
 	}
-	return false
+	return "go" + s
+}
+
+// newer reports whether Go version a is above b (rc, X: suffixes, dotted minors).
+func newer(a, b string) bool {
+	return version.Compare(goVer(a), goVer(b)) > 0
 }
 
 func latestStable(ctx context.Context) (string, error) {

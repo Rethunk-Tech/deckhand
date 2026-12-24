@@ -6,6 +6,10 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A Go toolchain on an rc is not offered an older stable (and an ` X:exp` GOVERSION is compared as the version before the space).
+
 ### Added
 
 - `deckhand install [--dry-run]` installs the `[install.NAME]` tools that are missing, through go, uv, bun, cargo or a sha256-pinned GitHub release binary.

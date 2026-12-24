@@ -210,13 +210,17 @@ func runHold(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return hold.Save(path, f)
 	}
 	h := hold.Hold{Tool: tool, Manager: mgr, Skip: skip, Reason: reason, Until: until}
+	var checked *report.Report
+	var lookupErr error
 	switch {
 	case skip == (len(pos) == 2):
 		return usageError{"hold needs exactly one of VERSION or --skip"}
 	case len(pos) > 2:
 		return usageError{"too many arguments"}
 	case !skip:
-		if err := checkVersionHold(ctx, mgr, tool, qualified, pos[1]); err != nil {
+		var err error
+		checked, lookupErr, err = checkVersionHold(ctx, mgr, tool, qualified, pos[1])
+		if err != nil {
 			return err
 		}
 		h.Max = pos[1]
@@ -230,19 +234,27 @@ func runHold(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err := hold.Save(path, f); err != nil {
 		return err
 	}
-	warnHold(ctx, stderr, pos[0], h.Max)
+	warnHold(ctx, stderr, pos[0], h.Max, checked, lookupErr)
 	return nil
 }
 
 // checkVersionHold refuses a VERSION hold that could never apply.
-func checkVersionHold(ctx context.Context, mgr, tool string, qualified bool, version string) error {
+func checkVersionHold(ctx context.Context, mgr, tool string, qualified bool, version string) (*report.Report, error, error) {
 	switch {
 	case slices.Contains(registry.SkipOnlyHolds, mgr):
-		return usageError{mgr + " takes --skip holds only"}
+		return nil, nil, usageError{mgr + " takes --skip holds only"}
 	case !orderable(version):
-		return usageError{"VERSION " + version + " is not a version: nothing could be ordered against it"}
+		return nil, nil, usageError{"VERSION " + version + " is not a version: nothing could be ordered against it"}
 	}
-	return refuseUnqualifiedSkipOnly(ctx, qualified, tool)
+	if qualified {
+		return nil, nil, nil
+	}
+	detected, _ := registry.Split(registry.All())
+	rep, err := report.Collect(ctx, report.Options{Managers: detected, Now: time.Now(), Filters: []string{tool}})
+	if err != nil && !errors.Is(err, report.ErrNoTool) {
+		return nil, nil, err
+	}
+	return &rep, err, refuseUnqualifiedSkipOnly(rep)
 }
 
 // semverShaped reports whether a semver-ordered row can compare against v.
@@ -254,9 +266,12 @@ func semverShaped(v string) bool {
 
 // warnHold warns when a saved hold names nothing installed (likely a typo), or caps a row that
 // cannot be ordered against it (only uv rows order PEP 440).
-func warnHold(ctx context.Context, stderr io.Writer, name, capMax string) {
-	detected, _ := registry.Split(registry.All())
-	rep, err := report.Collect(ctx, report.Options{Managers: detected, Now: time.Now(), Filters: []string{name}})
+func warnHold(ctx context.Context, stderr io.Writer, name, capMax string, checked *report.Report, err error) {
+	if checked == nil {
+		detected, _ := registry.Split(registry.All())
+		rep, lookupErr := report.Collect(ctx, report.Options{Managers: detected, Now: time.Now(), Filters: []string{name}})
+		checked, err = &rep, lookupErr
+	}
 	if errors.Is(err, report.ErrNoTool) {
 		fmt.Fprintf(stderr, "deckhand: warning: hold saved, but %s matches no current row (%v)\n", name, err)
 		return
@@ -264,7 +279,7 @@ func warnHold(ctx context.Context, stderr io.Writer, name, capMax string) {
 	if err != nil || capMax == "" || semverShaped(capMax) {
 		return
 	}
-	for _, rows := range [][]report.Row{rep.Actionable, rep.Major, rep.Info, rep.Current} {
+	for _, rows := range [][]report.Row{checked.Actionable, checked.Major, checked.Info, checked.Current} {
 		for _, r := range rows {
 			if r.Manager != "uv" {
 				fmt.Fprintf(stderr, "deckhand: warning: hold saved, but %s cannot be ordered against %s, so it caps nothing there\n", r.Key, capMax)
@@ -312,39 +327,19 @@ var brewRevisionRE = regexp.MustCompile(`_\d+$`)
 // orderable reports whether v is a version some manager can order: semver (with a brew `_N`
 // revision) or PEP 440.
 func orderable(v string) bool {
-	v = brewRevisionRE.ReplaceAllString(v, "")
-	if _, ok := (manager.Semver{}).Compare(v, v); ok {
+	if semverShaped(v) {
 		return true
 	}
 	_, ok := uv.New().Compare(v, v)
 	return ok
 }
 
-func refuseUnqualifiedSkipOnly(ctx context.Context, qualified bool, tool string) error {
-	if qualified {
-		return nil
-	}
-	owner, err := skipOnlyOwner(ctx, tool)
-	if err != nil {
-		return err
-	}
+func refuseUnqualifiedSkipOnly(rep report.Report) error {
+	owner := skipOnlyIn(rep)
 	if owner != "" {
 		return usageError{owner + " takes --skip holds only"}
 	}
 	return nil
-}
-
-// skipOnlyOwner names the skip-only manager whose row an unqualified TOOL matches, or "".
-func skipOnlyOwner(ctx context.Context, tool string) (string, error) {
-	detected, _ := registry.Split(registry.All())
-	rep, err := report.Collect(ctx, report.Options{Managers: detected, Now: time.Now(), Filters: []string{tool}})
-	if errors.Is(err, report.ErrNoTool) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return skipOnlyIn(rep), nil
 }
 
 func skipOnlyIn(rep report.Report) string {

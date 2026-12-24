@@ -97,6 +97,9 @@ func TestSkipOnlyInFindsAVersionHoldRefusal(t *testing.T) {
 	if got := skipOnlyIn(rep); got != "clone" {
 		t.Errorf("skipOnlyIn = %q", got)
 	}
+	if err := refuseUnqualifiedSkipOnly(rep); err == nil || !strings.Contains(err.Error(), "clone takes --skip holds only") {
+		t.Errorf("unqualified clone refusal = %v", err)
+	}
 	if got := skipOnlyIn(report.Report{Current: []report.Row{{Manager: "uv"}}}); got != "" {
 		t.Errorf("uv takes versions, got %q", got)
 	}

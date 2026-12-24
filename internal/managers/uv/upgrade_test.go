@@ -24,7 +24,7 @@ func TestParseUpgradeEnvShellAllAndSeveralNames(t *testing.T) {
 	}
 	write("multi.service", "[Service]\nExecStart=/usr/bin/env uv tool upgrade a b\n")
 	write("wrap.service", "[Service]\nExecStart=/bin/sh -c 'uv tool upgrade c'\n")
-	write("all.service", "[Service]\nExecStart=uv tool upgrade --all\n")
+	write("all.service", "[Service]\nExecStart=-uv tool upgrade --all\n")
 	for _, n := range []string{"multi.service", "wrap.service", "all.service"} {
 		if err := os.Symlink(filepath.Join(dir, n), filepath.Join(dir, "default.target.wants", n)); err != nil {
 			t.Fatal(err)

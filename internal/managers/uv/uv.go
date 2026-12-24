@@ -176,7 +176,7 @@ func (*Manager) upgradeUnits() (map[string]string, string) {
 }
 
 func parseUpgrade(cmd string) (all bool, names []string) {
-	s := strings.TrimSpace(cmd)
+	s := strings.TrimLeft(cmd, "-@:+! ")
 	for _, wrap := range []string{" -c ", " -lc "} {
 		if i := strings.Index(s, wrap); i >= 0 {
 			s = strings.Trim(strings.TrimSpace(s[i+len(wrap):]), `"'`)

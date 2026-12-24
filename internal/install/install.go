@@ -162,6 +162,9 @@ func binDirs(ctx context.Context, o Options) []string {
 		filepath.Join(manager.CargoHome(), "bin"), filepath.Join(manager.CargoInstallRoot(), "bin"),
 		manager.UVToolBinDir(), manager.BunInstallBin(),
 	}
+	if d := os.Getenv("GOBIN"); d != "" {
+		dirs = append(dirs, d)
+	}
 	// GOBIN and GOPATH may be set with `go env -w`, which the environment does not show.
 	if _, err := exec.LookPath("go"); err == nil {
 		if out, err := o.Exec(ctx, "/", nil, "go", "env", "GOBIN", "GOPATH"); err == nil {

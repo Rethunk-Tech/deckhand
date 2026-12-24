@@ -34,9 +34,10 @@ var SkipOnlyHolds = []string{"clone", "flatpak", "appimage"}
 // All returns every manager, detected or not.
 func All() []manager.Manager {
 	b := brew.New()
+	a := android.New()
 	return []manager.Manager{
 		clone.New(), gomgr.New(), cargo.New(), rustup.New(), uv.New(), bun.New(), bunrt.New(), gotc.New(),
-		b, flatpak.New(), snap.New(), dnf.New(), aur.New(), dotnet.New(), npm.New(b.Prefixes), android.New(), selfupd.New(), appimage.New(), unowned.New(),
+		b, flatpak.New(), snap.New(), dnf.New(), aur.New(), dotnet.New(), npm.New(b.Prefixes), a, selfupd.New(), appimage.New(), unowned.New(a.Prefixes),
 	}
 }
 

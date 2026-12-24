@@ -17,6 +17,7 @@ Notable changes to `deckhand`. The format follows
 - `dotnet` strips the trailing comma from a tool's command list so the row is not flagged as a ghost.
 - Android command-line tools download is bounded to 15 minutes so a stall cannot hold the apply lock.
 - Android ignores leftover `.deckhand-*` bootstrap directories when listing SDK packages.
+- Unowned skips binaries under the Android SDK root android actually uses (`ANDROID_HOME` / `ANDROID_SDK_ROOT`).
 
 ### Added
 

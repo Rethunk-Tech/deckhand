@@ -18,12 +18,13 @@ type Manager struct {
 	manager.Judge
 	home string
 	path string
+	sdk  func() []string
 }
 
-// New returns the scanner for the calling process's PATH.
-func New() *Manager {
+// New returns the scanner for the calling process's PATH; sdk names the Android SDK trees to leave alone.
+func New(sdk func() []string) *Manager {
 	h, _ := os.UserHomeDir()
-	return &Manager{home: h, path: os.Getenv("PATH")}
+	return &Manager{home: h, path: os.Getenv("PATH"), sdk: sdk}
 }
 
 // ID is the manager id used in MANAGER: and JSON.
@@ -40,9 +41,13 @@ func (*Manager) Installed(context.Context) ([]manager.Pkg, error) { return nil, 
 
 // skippedDir reports a PATH dir that never holds host tools: dependency shims, guard shims, SDK trees.
 func (m *Manager) skippedDir(dir string) bool {
+	var trees []string
+	if m.sdk != nil {
+		trees = m.sdk()
+	}
 	return slices.Contains(strings.Split(dir, string(os.PathSeparator)), "node_modules") ||
 		strings.HasPrefix(dir, filepath.Join(m.home, ".claude")+string(os.PathSeparator)) ||
-		strings.HasPrefix(dir, filepath.Join(m.home, "Android", "Sdk")+string(os.PathSeparator))
+		manager.Under(dir, trees)
 }
 
 // Scan walks the user-writable PATH dirs. A file is skipped when claimed, a leftover (*.old, *.bak),

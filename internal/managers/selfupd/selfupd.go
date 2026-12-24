@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -55,19 +54,8 @@ func (m *Manager) Detect() bool {
 // Prefixes lists no tree: each tool is one binary.
 func (*Manager) Prefixes() []string { return nil }
 
-var versionRE = regexp.MustCompile(`\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.]+)?`)
-
-var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]")
-
-// Version returns the last version-shaped token of out, after dropping terminal styling: a CLI
-// that bolds part of its version would otherwise split it.
-func Version(out string) string {
-	all := versionRE.FindAllString(ansiRE.ReplaceAllString(out, ""), -1)
-	if len(all) == 0 {
-		return ""
-	}
-	return all[len(all)-1]
-}
+// Version returns the last version-shaped token of out, after dropping terminal styling.
+func Version(out string) string { return manager.CLIVersion(out) }
 
 // SelfUpdateOn reads the switch: "on", "off", or "unknown" when the file or key is unreadable.
 func SelfUpdateOn(su *tools.SelfUpdate, home string) string {

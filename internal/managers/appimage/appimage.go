@@ -281,8 +281,6 @@ var runningRE = regexp.MustCompile(`(?i)\brunning\b`)
 // Running reports GearLever's refusal to replace an AppImage that is in use.
 func Running(out string) bool { return runningRE.MatchString(out) }
 
-var versionRE = regexp.MustCompile(`\d+(?:\.\d+)+`)
-
 // latestFromCommand runs a tools.toml latest command and takes the last version it prints.
 func latestFromCommand(ctx context.Context, cmdJSON, installed string) (manager.Release, error) {
 	var cmd []string
@@ -295,11 +293,10 @@ func latestFromCommand(ctx context.Context, cmdJSON, installed string) (manager.
 	if err != nil {
 		return manager.Release{}, fmt.Errorf("appimage latest: %w", err)
 	}
-	vs := versionRE.FindAllString(out, -1)
-	if len(vs) == 0 {
+	v := manager.CLIVersion(out)
+	if v == "" {
 		return manager.Release{}, fmt.Errorf("appimage latest printed no version: %q", strings.TrimSpace(out))
 	}
-	v := vs[len(vs)-1]
 	c, ok := semverish.Compare(v, installed)
 	return manager.Release{Decided: true, Outdated: ok && c > 0, Target: v, Overall: v}, nil
 }

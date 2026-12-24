@@ -91,6 +91,15 @@ func TestLatestCommandTracksAnAppImageGearLeverCannot(t *testing.T) {
 	if err != nil || !rel.Outdated || rel.Overall != "1.14.0" {
 		t.Fatalf("Latest = %+v, %v", rel, err)
 	}
+	p = appimage.Parse("Grok Bot   [2.0.0-beta.3]   [UpdatesNotAvailable]   /home/u/Apps/grok_bot.appimage   \n", "")[0]
+	known = map[string]tools.AppImage{"Grok Bot": {Latest: []string{"echo", "2.0.0-beta.3"}}}
+	if err := appimage.SelfUpdating(t.Context(), &p, known); err != nil {
+		t.Fatal(err)
+	}
+	rel, err = appimage.New().Latest(t.Context(), p, "")
+	if err != nil || rel.Outdated || rel.Overall != "2.0.0-beta.3" {
+		t.Fatalf("prerelease Latest = %+v, %v", rel, err)
+	}
 }
 
 func TestUpdateCommandMakesTheRowActionableAndGetsItsPath(t *testing.T) {

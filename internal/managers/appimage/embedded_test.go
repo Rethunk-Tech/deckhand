@@ -71,6 +71,39 @@ func TestCheckEmbeddedComparesSHA1(t *testing.T) {
 	}
 }
 
+func TestCheckEmbeddedKeepsAPrereleaseTag(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "app.appimage")
+	if err := os.WriteFile(file, []byte("build"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	remote := "0000000000000000000000000000000000000000"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app.zsync":
+			fmt.Fprintf(w, "zsync: 0.6.2\nFilename: App-Linux.AppImage\nSHA-1: %s\n\n", remote)
+		case "/o/r/releases/latest/download/App-x86_64.AppImage.zsync":
+			http.Redirect(w, r, "/o/r/releases/download/v2.0.0-beta.3/App-x86_64.AppImage.zsync", http.StatusFound)
+		case "/o/r/releases/download/v2.0.0-beta.3/App-x86_64.AppImage.zsync":
+			http.Redirect(w, r, "/app.zsync", http.StatusFound)
+		case "/repos/o/r/releases/latest":
+			fmt.Fprintf(w, `{"tag_name":"v2.0.0-beta.3","assets":[{"name":"App-x86_64.AppImage.zsync","browser_download_url":%q}]}`, "http://"+r.Host+"/app.zsync")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	defer appimage.SetAPIBase(srv.URL)()
+	defer appimage.SetGitHubBase(srv.URL)()
+	p := manager.Pkg{Version: "2.0.0-beta.3", Meta: map[string]string{"path": file}}
+	if err := appimage.CheckEmbedded(t.Context(), t.TempDir(), &p, "gh-releases-zsync|o|r|latest|App-x86_64.AppImage.zsync"); err != nil {
+		t.Fatal(err)
+	}
+	if p.Meta["next"] != "2.0.0-beta.3" {
+		t.Errorf("tag version = %q", p.Meta["next"])
+	}
+}
+
 // The direct listing reads the same rows GearLever's --list-installed prints.
 func TestListInstalledReadsGearLeverFiles(t *testing.T) {
 	t.Parallel()

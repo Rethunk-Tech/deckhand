@@ -69,7 +69,7 @@ func tagFromDownload(u string) string {
 		return ""
 	}
 	tag, _, _ := strings.Cut(rest, "/")
-	return versionRE.FindString(tag)
+	return manager.CLIVersion(tag)
 }
 
 // zsyncURL resolves update information to the URL of the release's .zsync file, and for a GitHub
@@ -96,7 +96,7 @@ func zsyncURL(ctx context.Context, info string) (url, tagVersion string, err err
 		}
 		for _, a := range doc.Assets {
 			if ok, _ := path.Match(f[4], a.Name); ok {
-				return a.URL, versionRE.FindString(doc.Tag), nil
+				return a.URL, manager.CLIVersion(doc.Tag), nil
 			}
 		}
 		return "", "", fmt.Errorf("no release asset matches %s", f[4])
@@ -105,8 +105,9 @@ func zsyncURL(ctx context.Context, info string) (url, tagVersion string, err err
 }
 
 var (
-	shaRE  = regexp.MustCompile(`(?m)^SHA-1:\s*([0-9a-f]{40})\s*$`)
-	nameRE = regexp.MustCompile(`(?m)^Filename:\s*(\S+)\s*$`)
+	shaRE     = regexp.MustCompile(`(?m)^SHA-1:\s*([0-9a-f]{40})\s*$`)
+	nameRE    = regexp.MustCompile(`(?m)^Filename:\s*(\S+)\s*$`)
+	fileVerRE = regexp.MustCompile(`\d+(?:\.\d+)+`)
 )
 
 // ZsyncHeader reads the target file's SHA-1 and the version in its file name from a .zsync file.
@@ -116,7 +117,7 @@ func ZsyncHeader(body string) (sha, version string) {
 		sha = m[1]
 	}
 	if m := nameRE.FindStringSubmatch(head); m != nil {
-		version = versionRE.FindString(m[1])
+		version = fileVerRE.FindString(m[1])
 	}
 	return sha, version
 }

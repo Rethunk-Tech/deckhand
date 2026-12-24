@@ -23,6 +23,7 @@ Notable changes to `deckhand`. The format follows
 - A damaged brew pin record errors on restore and leaves the user's pins untouched.
 - A tap formula's bottle or resource revision is not treated as an update.
 - An AppImage listed as Not specified still reports a pending GearLever update.
+- Self-tool and AppImage latest commands keep prerelease suffixes and ignore ANSI styling.
 
 ### Added
 

@@ -36,10 +36,11 @@ var (
 	progressRE = regexp.MustCompile(`^\s*(.+?)\s+\d+% \|`)
 )
 
-// Installed runs `dnf check-update --assumeno` (stdin closed; exit 100 means updates): the plain
-// form, since --json prints {} and exit 0 even when a repo fails GPG verification.
+// checkUpdateTimeout leaves room for a cold metadata refresh.
 var checkUpdateTimeout = 5 * time.Minute
 
+// Installed runs `dnf check-update --assumeno` (stdin closed; exit 100 means updates): the plain
+// form, since --json prints {} and exit 0 even when a repo fails GPG verification.
 func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	ctx, cancel := context.WithTimeout(ctx, checkUpdateTimeout)
 	defer cancel()

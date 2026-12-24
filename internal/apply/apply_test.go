@@ -55,6 +55,8 @@ func TestCheckMove(t *testing.T) {
 		{"unknown", "1.0.0", "1.0.0", false},
 		{"1.0.0", "1.0.0", "", false},
 		{"1.0.0", "1.0.0", "1.0.0", false},
+		{"1.0.0", "", "", true},
+		{"1.0.0", "unknown", "", true},
 	} {
 		if _, err := apply.CheckMove(sv, c.before, c.after, c.target); (err != nil) != c.fail {
 			t.Errorf("%+v: %v", c, err)
@@ -85,6 +87,17 @@ func TestRunVerifiesRenamedPackageByBin(t *testing.T) {
 	var out bytes.Buffer
 	if n := apply.Run(t.Context(), &out, map[string]manager.Manager{"go": m}, report.Report{}, apply.Plan{Todo: []apply.Item{{Row: r, Target: "2.0.0"}}}, apply.Options{}); n != 0 {
 		t.Errorf("renamed package failed: %s", &out)
+	}
+}
+
+func TestRunReportsUpdateErrorAndVanishedPackage(t *testing.T) {
+	t.Parallel()
+	for _, m := range []updatedMgr{{err: errors.New("update failed")}, {}} {
+		var out bytes.Buffer
+		r := row("x", "tool", "1.0.0", "2.0.0", "")
+		if n := apply.Run(t.Context(), &out, map[string]manager.Manager{"x": m}, report.Report{}, apply.Plan{Todo: []apply.Item{{Row: r}}}, apply.Options{}); n != 1 {
+			t.Errorf("failure not reported: %s", &out)
+		}
 	}
 }
 

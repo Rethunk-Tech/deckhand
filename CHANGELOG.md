@@ -18,6 +18,8 @@ Notable changes to `deckhand`. The format follows
 - Android command-line tools download is bounded to 15 minutes so a stall cannot hold the apply lock.
 - Android ignores leftover `.deckhand-*` bootstrap directories when listing SDK packages.
 - Unowned skips binaries under the Android SDK root android actually uses (`ANDROID_HOME` / `ANDROID_SDK_ROOT`).
+- `dnf check-update` is bounded to five minutes so a lock or mirror stall cannot hang the report.
+- Flatpak names a custom installation with `--installation=NAME` instead of `--NAME`.
 
 ### Added
 

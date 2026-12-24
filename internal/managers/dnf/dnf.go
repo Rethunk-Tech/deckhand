@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
@@ -37,7 +38,11 @@ var (
 
 // Installed runs `dnf check-update --assumeno` (stdin closed; exit 100 means updates): the plain
 // form, since --json prints {} and exit 0 even when a repo fails GPG verification.
+var checkUpdateTimeout = 5 * time.Minute
+
 func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
+	ctx, cancel := context.WithTimeout(ctx, checkUpdateTimeout)
+	defer cancel()
 	SeedKeys("/var/cache/libdnf5", userCache())
 	out, err := sh.Combined(ctx, "", nil, "dnf", "check-update", "--assumeno")
 	var ee *exec.ExitError

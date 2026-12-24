@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Rethunk-Tech/deckhand/internal/managers/dnf"
 )
@@ -46,5 +47,21 @@ func TestSeedKeysCopiesMissingNeverOverwrites(t *testing.T) {
 	}
 	if fi, _ := os.Stat(filepath.Join(ud, "B.pub")); fi.Mode().Perm() != 0o644 {
 		t.Errorf("mode %v", fi.Mode())
+	}
+}
+
+func TestInstalledBoundsCheckUpdate(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "dnf"), []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	defer dnf.SetCheckUpdateTimeout(50 * time.Millisecond)()
+	start := time.Now()
+	if _, err := dnf.New().Installed(t.Context()); err == nil {
+		t.Fatal("hung check-update must fail")
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatal("deadline did not bound check-update")
 	}
 }

@@ -3,6 +3,7 @@
 package apply
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -384,6 +385,22 @@ func (t *Tally) Summary() {
 	if len(t.failed) > 0 {
 		fmt.Fprintf(t.W, "failed: %s\n", strings.Join(t.failed, ", "))
 	}
+}
+
+// Unchecked prints and counts the managers an unnamed run could not list or look up: their updates
+// are unknown, so the run is not a success.
+func Unchecked(w io.Writer, rep report.Report, o Options) int {
+	if o.Named {
+		return 0
+	}
+	n := 0
+	for _, m := range rep.Managers {
+		if e := cmp.Or(m.Error, m.LatestError); e != "" {
+			fmt.Fprintf(w, "FAIL %s check: %s\n", m.ID, e)
+			n++
+		}
+	}
+	return n
 }
 
 // Preview prints what an apply would run, without running any of it.

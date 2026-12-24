@@ -317,3 +317,20 @@ func TestPreviewRunsNothing(t *testing.T) {
 		t.Errorf("runs=%d out=%q", f.runs, w.String())
 	}
 }
+
+func TestUncheckedManagersFailAnUnnamedRun(t *testing.T) {
+	t.Parallel()
+	rep := report.Report{Managers: []report.ManagerStatus{{ID: "go"}, {ID: "uv", Error: "exit 1"}, {ID: "npm", LatestError: "timeout"}}}
+	var out bytes.Buffer
+	tally := &apply.Tally{W: &out}
+	if n := apply.Unchecked(tally, rep, apply.Options{}); n != 2 {
+		t.Errorf("Unchecked = %d, want 2", n)
+	}
+	tally.Summary()
+	if !strings.Contains(out.String(), "FAIL uv check: exit 1\n") || !strings.Contains(out.String(), "failed: uv check, npm check\n") {
+		t.Errorf("output %q", out.String())
+	}
+	if n := apply.Unchecked(&out, rep, apply.Options{Named: true}); n != 0 {
+		t.Errorf("a named run counts %d", n)
+	}
+}

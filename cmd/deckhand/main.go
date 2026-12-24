@@ -422,14 +422,15 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	for _, rf := range plan.Refused {
 		fmt.Fprintf(stdout, "%s: %s\n", rf.Row.Key, rf.Reason)
 	}
+	unchecked := apply.Unchecked(stdout, rep, o)
 	if dry {
 		apply.Preview(stdout, detected, plan, o)
-		if len(plan.Todo) > 0 || len(plan.Refused) > 0 {
+		if len(plan.Todo) > 0 || len(plan.Refused) > 0 || unchecked > 0 {
 			return exitFailed, nil
 		}
 		return exitOK, nil
 	}
-	failed := stale + apply.Run(ctx, stdout, byID, rep, plan, o)
+	failed := stale + unchecked + apply.Run(ctx, stdout, byID, rep, plan, o)
 	failed += apply.Finish(ctx, stdout, detected, rep, o)
 	tally.Summary()
 	if failed > 0 || len(plan.Refused) > 0 {

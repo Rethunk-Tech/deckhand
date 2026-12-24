@@ -45,7 +45,16 @@ type AppImage struct {
 	Update []string `toml:"update"`
 }
 
+// Install is how to get one tool that is missing: exactly one field is set.
+type Install struct {
+	Go    string `toml:"go"`
+	UV    string `toml:"uv"`
+	Bun   string `toml:"bun"`
+	Cargo string `toml:"cargo"`
+}
+
 type file struct {
+	Install  map[string]Install  `toml:"install"`
 	Tool     map[string]Tool     `toml:"tool"`
 	AppImage map[string]AppImage `toml:"appimage"`
 }
@@ -103,6 +112,38 @@ func loadFile(path string, into map[string]Tool) error {
 		into[name] = t
 	}
 	return nil
+}
+
+// LoadInstalls reads the [install.NAME] tables of dir/tools.toml and tools.d/*.toml, keyed by the
+// binary's name. As in Load, a drop-in beats tools.toml and two drop-ins may not share a name.
+func LoadInstalls(dir string) (map[string]Install, error) {
+	drops, err := filepath.Glob(filepath.Join(dir, "tools.d", "*.toml"))
+	if err != nil {
+		return nil, fmt.Errorf("glob tools.d: %w", err)
+	}
+	slices.Sort(drops)
+	out := map[string]Install{}
+	seen := map[string]string{}
+	for i, p := range append([]string{filepath.Join(dir, "tools.toml")}, drops...) {
+		f, err := readFile(p)
+		if err != nil {
+			return nil, err
+		}
+		for name, in := range f.Install {
+			set := slices.DeleteFunc([]string{in.Go, in.UV, in.Bun, in.Cargo}, func(s string) bool { return s == "" })
+			if len(set) != 1 || strings.HasPrefix(set[0], "-") || name != filepath.Base(name) {
+				return nil, fmt.Errorf("%s: install %q needs a plain binary name and exactly one of go, uv, bun or cargo", p, name)
+			}
+			if prev, dup := seen[name]; dup {
+				return nil, fmt.Errorf("install %q is in both %s and %s", name, prev, p)
+			}
+			if i > 0 {
+				seen[name] = p
+			}
+			out[name] = in
+		}
+	}
+	return out, nil
 }
 
 // LoadAppImages reads the [appimage.NAME] tables of dir/tools.toml and tools.d/*.toml, keyed by

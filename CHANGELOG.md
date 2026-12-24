@@ -6,6 +6,10 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `deckhand install [--dry-run]` installs the `[install.NAME]` tools that are missing, through go, uv, bun or cargo.
+
 ## [0.3.0] - 2026-12-22
 
 ### Changed

@@ -1,7 +1,7 @@
 # AGENTS.md
 
-`deckhand` reports which developer tools on the host have a newer release (read-only) and holds
-tools back. It is a command, not a library: nothing imports it. It never imports a consumer (bosun
+`deckhand` reports which developer tools on the host have a newer release (read-only) holds
+tools back and installs listed ones that are missing. It is a command, not a library: nothing imports it. It never imports a consumer (bosun
 reads its `--json`).
 
 ## Gate
@@ -32,6 +32,7 @@ cannot resolve that check from PATH.
 | `internal/manager` | The `Manager` interface, version ceiling and pick helpers |
 | `internal/registry` | The manager list in claim order |
 | `internal/report` | Claims, filters, buckets, text and JSON output |
+| `internal/install` | `install`: the missing `[install.NAME]` tools; never touches a present one |
 | `internal/apply` | The apply lock, row selection, pin/restore and the per-row verify |
 | `internal/hold` | `holds.toml` read, write, expiry |
 | `internal/tools` | `tools.toml` and `tools.d` loading |

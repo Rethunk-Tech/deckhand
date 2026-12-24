@@ -18,6 +18,7 @@ import (
 
 	"github.com/Rethunk-Tech/deckhand/internal/apply"
 	"github.com/Rethunk-Tech/deckhand/internal/hold"
+	"github.com/Rethunk-Tech/deckhand/internal/install"
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/uv"
 	"github.com/Rethunk-Tech/deckhand/internal/registry"
@@ -71,6 +72,9 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) (int
 	}
 	if len(args) > 0 && args[0] == "apply" {
 		return runApply(ctx, args[1:], stdout)
+	}
+	if len(args) > 0 && args[0] == "install" {
+		return runInstall(ctx, args[1:], stdout)
 	}
 	return runReport(ctx, args, stdout)
 }
@@ -433,6 +437,51 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	failed += apply.Finish(ctx, stdout, detected, rep, o)
 	tally.Summary()
 	if failed > 0 || len(plan.Refused) > 0 {
+		return exitFailed, nil
+	}
+	return exitOK, nil
+}
+
+// runInstall implements `install [--dry-run]`.
+func runInstall(ctx context.Context, args []string, stdout io.Writer) (int, error) {
+	var o install.Options
+	for _, a := range args {
+		if a != "--dry-run" {
+			return exitUsage, usageError{"install takes only --dry-run"}
+		}
+		o.DryRun = true
+	}
+	dir, err := tools.Dir()
+	if err != nil {
+		return exitError, err
+	}
+	list, err := tools.LoadInstalls(dir)
+	if err != nil {
+		return exitError, err
+	}
+	if len(list) == 0 {
+		return exitUsage, usageError{"no [install.NAME] table in " + dir + "/tools.toml or tools.d"}
+	}
+	o.Home, err = os.UserHomeDir()
+	if err != nil {
+		return exitError, fmt.Errorf("home dir: %w", err)
+	}
+	hp, err := hold.Path()
+	if err != nil {
+		return exitError, err
+	}
+	o.Holds, err = hold.Load(hp)
+	if err != nil {
+		return exitError, err
+	}
+	if !o.DryRun {
+		release, err := apply.Lock(filepath.Join(o.Home, ".cache", "deckhand", "apply.lock"))
+		if err != nil {
+			return failure(err)
+		}
+		defer release()
+	}
+	if install.Run(ctx, stdout, list, o) > 0 {
 		return exitFailed, nil
 	}
 	return exitOK, nil

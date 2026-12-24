@@ -75,6 +75,20 @@ func TestLoadAppImages(t *testing.T) {
 	}
 }
 
+func TestLoadInstallsWantsOneManager(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "tools.d", "x.toml"), "[install.a]\ngo = \"m/a\"\n")
+	got, err := tools.LoadInstalls(dir)
+	if err != nil || got["a"].Go != "m/a" {
+		t.Fatalf("LoadInstalls = %+v, %v", got, err)
+	}
+	write(t, filepath.Join(dir, "tools.d", "x.toml"), "[install.a]\ngo = \"m/a\"\nuv = \"a\"\n")
+	if _, err := tools.LoadInstalls(dir); err == nil {
+		t.Error("two managers must fail")
+	}
+}
+
 func FuzzLoad(f *testing.F) {
 	for _, seed := range []string{
 		"[tool.a]\nversion = [\"a\", \"--version\"]\nbins = [\"a\"]\n",
@@ -89,5 +103,6 @@ func FuzzLoad(f *testing.F) {
 		write(t, filepath.Join(dir, "tools.toml"), doc)
 		_, _ = tools.Load(dir)
 		_, _ = tools.LoadAppImages(dir)
+		_, _ = tools.LoadInstalls(dir)
 	})
 }

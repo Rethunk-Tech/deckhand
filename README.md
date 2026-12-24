@@ -12,7 +12,7 @@
 Report and apply updates for the host's developer tools across package managers. deckhand targets Linux only. Package `deckhand`, module `github.com/Rethunk-Tech/deckhand`.
 
 `deckhand` tells you which developer tools on this host have a newer release and, when asked,
-updates them. The report is read-only and exits 1 when an update would change something; nothing
+updates them or, with `install`, adds listed tools that are missing. The report is read-only and exits 1 when an update would change something; nothing
 updates on its own. A hold file pins or skips a tool, and a major bump needs an explicit flag.
 
 ## Quick start
@@ -30,6 +30,7 @@ A worked example and the contracts: [HUMANS.md](HUMANS.md).
 - Exit codes: 0 nothing actionable, 1 an update is available, 2 usage error or no manager answered, 3 runtime error.
 - Never downgrades: an install newer than the latest release is reported `ahead` and left alone.
 - A major bump (the first non-zero version component) is listed apart from ordinary updates.
+- `deckhand install [--dry-run]` installs the tools listed as `[install.NAME]` that are missing, through go, uv, bun or cargo; a present tool is never touched.
 - `deckhand hold` caps a tool at a version or skips it, with an optional expiry date; with no arguments it lists the holds.
 
 ## Documentation

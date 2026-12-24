@@ -36,7 +36,7 @@ func JSONAuth(ctx context.Context, url, accept, auth string, out any) error {
 	if auth != "" {
 		req.Header.Set("Authorization", auth)
 	}
-	if err := httpkit.DoJSON(client, req, out, httpkit.JSONOptions{}); err != nil {
+	if err := httpkit.DoJSON(client, req, out, httpkit.JSONOptions{Limit: maxBody}); err != nil {
 		return fmt.Errorf("get %s: %w", url, err)
 	}
 	return nil
@@ -48,7 +48,7 @@ func Text(ctx context.Context, url string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("request %s: %w", url, err)
 	}
-	b, err := httpkit.DoCapped(client, req, httpkit.DefaultJSONLimit, nil)
+	b, err := httpkit.DoCapped(client, req, int64(maxBody), nil)
 	if err != nil {
 		return "", fmt.Errorf("get %s: %w", url, err)
 	}
@@ -91,7 +91,7 @@ func TextFollowing(ctx context.Context, url string) (body, firstRedirect string,
 	if err != nil {
 		return "", "", fmt.Errorf("request %s: %w", url, err)
 	}
-	b, err := httpkit.DoCapped(&hc, req, httpkit.DefaultJSONLimit, nil)
+	b, err := httpkit.DoCapped(&hc, req, int64(maxBody), nil)
 	if err != nil {
 		return "", "", fmt.Errorf("get %s: %w", url, err)
 	}

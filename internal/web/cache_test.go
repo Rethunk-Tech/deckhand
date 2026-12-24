@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -39,6 +40,41 @@ func TestCacheServesStoredBodyOn304(t *testing.T) {
 	}
 	if full != 1 || cond != 2 {
 		t.Errorf("full %d cond %d", full, cond)
+	}
+}
+
+func TestCachePassesThroughABodyLargerThanTheLimit(t *testing.T) {
+	t.Parallel()
+	n := maxBody + 32
+	payload := bytes.Repeat([]byte("x"), n)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("ETag", `"big"`)
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+	hc := &http.Client{Transport: &cache{dir: t.TempDir(), base: http.DefaultTransport}}
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil || len(b) != n {
+		t.Fatalf("got %d %v", len(b), err)
+	}
+}
+
+func TestTextReadsPastTheOld16MiBCap(t *testing.T) {
+	n := (16 << 20) + 8
+	payload := bytes.Repeat([]byte("y"), n)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+	got, err := Text(t.Context(), srv.URL)
+	if err != nil || len(got) != n {
+		t.Fatalf("Text = %d %v", len(got), err)
 	}
 }
 

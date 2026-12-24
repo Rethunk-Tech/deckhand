@@ -26,6 +26,7 @@ Notable changes to `deckhand`. The format follows
 - Self-tool and AppImage latest commands keep prerelease suffixes and ignore ANSI styling.
 - GearLever's AppImage folder expands only a leading ~/.
 - GitHub lookups take the gh keyring token once, bounded like other commands.
+- Web lookups and the HTTP cache share a 32 MiB body limit, and a larger cached response is passed through whole.
 
 ### Added
 

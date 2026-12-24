@@ -17,8 +17,9 @@ import (
 // is never looked up again.
 const idle = 24 * time.Hour
 
-// maxCached is the largest body kept on disk; a larger one is passed through uncached.
-const maxCached = 32 << 20
+// maxBody is the largest lookup body and the largest body kept on disk; a larger cache
+// candidate is passed through uncached.
+const maxBody = 32 << 20
 
 // cache revalidates GETs with the ETag or Last-Modified of the last 200 and serves the stored
 // body on a 304, so an unchanged index is not downloaded again.
@@ -99,15 +100,18 @@ func (c *cache) RoundTrip(req *http.Request) (*http.Response, error) {
 		if et == "" && lm == "" {
 			return resp, nil
 		}
-		body, rerr := io.ReadAll(io.LimitReader(resp.Body, maxCached+1))
-		_ = resp.Body.Close()
+		body, rerr := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 		if rerr != nil {
+			_ = resp.Body.Close()
 			return nil, rerr
 		}
-		resp.Body = io.NopCloser(bytes.NewReader(body))
-		if len(body) <= maxCached {
-			c.store(k, et+"\n"+lm, body)
+		if len(body) > maxBody {
+			resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), resp.Body))
+			return resp, nil
 		}
+		_ = resp.Body.Close()
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		c.store(k, et+"\n"+lm, body)
 		return resp, nil
 	}
 	return resp, nil

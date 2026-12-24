@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/android"
@@ -128,5 +129,22 @@ func TestReportAndBootstrap(t *testing.T) {
 	manifest = "<root>" + rp("cmdline-tools;latest", "24", "", "", "channel-0", "deadbeef", "cl.zip") + "</root>"
 	if _, err := android.NewAt(t.TempDir()).Update(t.Context(), manager.Pkg{Name: cmdline}, ""); err == nil {
 		t.Error("sha1 mismatch must fail")
+	}
+}
+
+func TestBootstrapDownloadHonoursDeadline(t *testing.T) {
+	manifest := "<root>" + rp("cmdline-tools;latest", "24", "", "", "channel-0", "deadbeef", "cl.zip") + "</root>"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repository2-3.xml" {
+			_, _ = w.Write([]byte(manifest))
+			return
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	defer android.SetRepoBase(srv.URL + "/")()
+	defer android.SetDownloadTimeout(50 * time.Millisecond)()
+	if _, err := android.NewAt(t.TempDir()).Update(t.Context(), manager.Pkg{Name: cmdline}, ""); err == nil {
+		t.Fatal("stalled download must fail")
 	}
 }

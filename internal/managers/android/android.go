@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
@@ -279,7 +280,11 @@ func (m *Manager) bootstrap(ctx context.Context) (string, error) {
 	return "installed " + url + " into " + latest + "\n", nil
 }
 
+var downloadTimeout = 15 * time.Minute
+
 func download(ctx context.Context, url, dest, sha string) error {
+	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return fmt.Errorf("request %s: %w", url, err)

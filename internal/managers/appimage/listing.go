@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/Rethunk-Tech/deckhand/internal/tools"
 )
 
 // listInstalled reads what GearLever's list_installed reads (AppImageProvider.py list_installed,
@@ -22,7 +24,7 @@ func listInstalled(home string) (string, error) {
 	if folder == "" {
 		folder = "~/AppImages"
 	}
-	folder = strings.Replace(folder, "~", home, 1)
+	folder = tools.ExpandHome(folder, home)
 	outside := keys["manage-files-outside-default-folder"] != "false"
 	conf := filepath.Join(cfg, "gearlever.conf")
 

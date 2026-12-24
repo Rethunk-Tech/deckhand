@@ -24,6 +24,7 @@ Notable changes to `deckhand`. The format follows
 - A tap formula's bottle or resource revision is not treated as an update.
 - An AppImage listed as Not specified still reports a pending GearLever update.
 - Self-tool and AppImage latest commands keep prerelease suffixes and ignore ANSI styling.
+- GearLever's AppImage folder expands only a leading ~/.
 
 ### Added
 

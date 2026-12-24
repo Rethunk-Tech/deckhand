@@ -136,3 +136,33 @@ func TestListInstalledReadsGearLeverFiles(t *testing.T) {
 		t.Fatalf("got %q -> %+v", out, pkgs)
 	}
 }
+
+func TestListInstalledKeepsTildeInsideAFolderName(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	apps := filepath.Join(home, "a~b")
+	desk := filepath.Join(home, ".local", "share", "applications")
+	keyfile := filepath.Join(home, ".var", "app", "it.mijorus.gearlever", "config", "glib-2.0", "settings")
+	for _, d := range []string{apps, desk, keyfile} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(p, s string) {
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(keyfile, "keyfile"), "[it/mijorus/gearlever]\nappimages-default-folder='"+apps+"'\nmanage-files-outside-default-folder=false\n")
+	img := filepath.Join(apps, "tool.appimage")
+	write(img, "\x7fELF\x02\x01\x01\x00AI\x02rest")
+	write(filepath.Join(desk, "tool.desktop"), "[Desktop Entry]\nName=Tilde\nTryExec="+img+"\nX-AppImage-Version=1.0.0\n")
+	out, err := appimage.ListInstalled(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkgs := appimage.Parse(out, "")
+	if len(pkgs) != 1 || pkgs[0].Meta["path"] != img {
+		t.Fatalf("got %q -> %+v", out, pkgs)
+	}
+}

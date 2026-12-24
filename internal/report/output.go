@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -37,7 +38,7 @@ func WriteText(w io.Writer, rep Report, all bool) {
 		fmt.Fprintf(w, "%s:\n", title)
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		for _, r := range rows {
-			latest := nonEmpty(r.Target, r.Latest)
+			latest := cmp.Or(r.Target, r.Latest)
 			if r.MajorTarget != "" {
 				latest += " (major " + r.MajorTarget + ")"
 			}
@@ -94,9 +95,3 @@ func onlyMajor(rep Report) []Row {
 	return out
 }
 
-func nonEmpty(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}

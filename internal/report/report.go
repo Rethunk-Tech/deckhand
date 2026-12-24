@@ -77,7 +77,6 @@ type Options struct {
 	Filters []string
 	// Timings, when set, receives where the run spent its wall time (--timings).
 	Timings io.Writer
-	t       *timings
 	// Major is set by `apply --major`: a major update of a dependency clears `blocked by major`.
 	Major bool
 }
@@ -94,7 +93,7 @@ func addLookups(ctx context.Context, rows []Row, o Options) []Row {
 			mgr, tool = "", f
 		}
 		if slices.ContainsFunc(rows, func(r Row) bool {
-			return (mgr == "" || r.Manager == mgr) && (r.Tool == tool || slices.Contains(r.Bins, tool))
+			return named(r, []string{f})
 		}) {
 			continue
 		}
@@ -128,8 +127,8 @@ type listed struct {
 
 // Collect builds the report.
 func Collect(ctx context.Context, o Options) (Report, error) {
-	o.t = newTimings(o.Timings)
-	defer o.t.write(o.Timings)
+	t := newTimings(o.Timings)
+	defer t.write(o.Timings)
 	lists := make([]listed, len(o.Managers))
 	done := make([]chan struct{}, len(o.Managers))
 	var wg sync.WaitGroup
@@ -139,14 +138,14 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 			defer close(done[i])
 			lists[i] = listed{m: m}
 			defer recoverInto(&lists[i].err)
-			defer o.t.since(false, m.ID(), time.Now())
+			defer t.since(false, m.ID(), time.Now())
 			lists[i].pkgs, lists[i].err = m.Installed(ctx)
 		})
 	}
 	sem := make(chan struct{}, maxLookups)
-	spec := speculate(ctx, lists, done, sem, o)
+	spec := speculate(ctx, lists, done, sem, o, t)
 	wg.Wait()
-	o.t.markListed()
+	t.markListed()
 
 	var rep Report
 	rep.Managers = []ManagerStatus{}
@@ -208,7 +207,7 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			defer recoverInto(&latestErr[i])
-			latestErr[i] = resolve(ctx, byID[rows[i].Manager], &rows[i], o)
+			latestErr[i] = resolve(ctx, byID[rows[i].Manager], &rows[i], o, t)
 		})
 	}
 	wg.Wait()
@@ -246,7 +245,7 @@ type specRow struct {
 // keeps one only when its final pre-resolve row is identical, so the report cannot change. The
 // unowned Scanner needs every fence and stops the walk. A filtered run resolves only the rows a
 // filter names; their dependencies are resolved after listing, as before.
-func speculate(ctx context.Context, lists []listed, done []chan struct{}, sem chan struct{}, o Options) func() map[string]*specRow {
+func speculate(ctx context.Context, lists []listed, done []chan struct{}, sem chan struct{}, o Options, t *timings) func() map[string]*specRow {
 	out := map[string]*specRow{}
 	var wg sync.WaitGroup
 	walked := make(chan struct{})
@@ -272,7 +271,7 @@ func speculate(ctx context.Context, lists []listed, done []chan struct{}, sem ch
 					sem <- struct{}{}
 					defer func() { <-sem }()
 					defer recoverInto(&s.err)
-					s.err = resolve(ctx, m, &s.row, o)
+					s.err = resolve(ctx, m, &s.row, o, t)
 				})
 			}
 		}
@@ -515,8 +514,8 @@ func markDuplicates(rows []Row, path string) {
 
 // resolve fills a row's Latest, Target, MajorTarget and flags. A non-nil return is a lookup failure
 // already recorded on the row.
-func resolve(ctx context.Context, m manager.Manager, r *Row, o Options) error {
-	defer o.t.since(true, r.Key, time.Now())
+func resolve(ctx context.Context, m manager.Manager, r *Row, o Options, t *timings) error {
+	defer t.since(true, r.Key, time.Now())
 	if ghosted(r) {
 		addFlag(r, "ghost")
 		r.Note = joinNote(r.Note, r.pkg.Meta["ghost_fix"])

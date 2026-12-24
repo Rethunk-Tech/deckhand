@@ -326,6 +326,11 @@ func verify(ctx context.Context, m manager.Manager, it Item) (string, error) {
 	}
 	i := slices.IndexFunc(pkgs, func(p manager.Pkg) bool { return p.Name == it.Row.Tool })
 	if i < 0 {
+		i = slices.IndexFunc(pkgs, func(p manager.Pkg) bool {
+			return slices.ContainsFunc(it.Row.Bins, func(bin string) bool { return slices.Contains(p.Bins, bin) })
+		})
+	}
+	if i < 0 {
 		return "", errors.New("not installed after the update")
 	}
 	return CheckMove(m, it.Row.Installed, pkgs[i].Version, it.Target)

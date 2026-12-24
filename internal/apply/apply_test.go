@@ -66,6 +66,28 @@ func TestCheckMove(t *testing.T) {
 // for nothing but the Orderer it does not implement.
 type semverMgr struct{ manager.Manager }
 
+type updatedMgr struct {
+	manager.Manager
+	pkgs []manager.Pkg
+	err  error
+}
+
+func (m updatedMgr) Installed(context.Context) ([]manager.Pkg, error) { return m.pkgs, nil }
+func (m updatedMgr) Update(context.Context, manager.Pkg, string) (string, error) {
+	return "", m.err
+}
+
+func TestRunVerifiesRenamedPackageByBin(t *testing.T) {
+	t.Parallel()
+	m := updatedMgr{pkgs: []manager.Pkg{{Name: "module/v2", Version: "2.0.0", Bins: []string{"tool"}}}}
+	r := row("go", "module", "1.0.0", "2.0.0", "")
+	r.Bins = []string{"tool"}
+	var out bytes.Buffer
+	if n := apply.Run(t.Context(), &out, map[string]manager.Manager{"go": m}, report.Report{}, apply.Plan{Todo: []apply.Item{{Row: r, Target: "2.0.0"}}}, apply.Options{}); n != 0 {
+		t.Errorf("renamed package failed: %s", &out)
+	}
+}
+
 // pinMgr records its calls; Update moves the version unless failUpdate is set.
 type pinMgr struct {
 	id         string

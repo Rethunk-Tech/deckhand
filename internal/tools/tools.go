@@ -92,18 +92,26 @@ func Dir() (string, error) {
 
 // Load reads dir/tools.toml and dir/tools.d/*.toml. A drop-in beats tools.toml per tool; a tool
 // named by two drop-ins is an error, since each tool has one home.
-func Load(dir string) (map[string]Tool, error) {
-	out := map[string]Tool{}
-	if err := loadFile(filepath.Join(dir, "tools.toml"), out); err != nil {
-		return nil, err
-	}
+func configFiles(dir string) ([]string, error) {
 	drops, err := filepath.Glob(filepath.Join(dir, "tools.d", "*.toml"))
 	if err != nil {
 		return nil, fmt.Errorf("glob tools.d: %w", err)
 	}
 	slices.Sort(drops)
+	return append([]string{filepath.Join(dir, "tools.toml")}, drops...), nil
+}
+
+func Load(dir string) (map[string]Tool, error) {
+	out := map[string]Tool{}
+	files, err := configFiles(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := loadFile(files[0], out); err != nil {
+		return nil, err
+	}
 	seen := map[string]string{}
-	for _, d := range drops {
+	for _, d := range files[1:] {
 		one := map[string]Tool{}
 		if err := loadFile(d, one); err != nil {
 			return nil, err
@@ -139,14 +147,13 @@ func loadFile(path string, into map[string]Tool) error {
 // LoadInstalls reads the [install.NAME] tables of dir/tools.toml and tools.d/*.toml, keyed by the
 // binary's name. As in Load, a drop-in beats tools.toml and two drop-ins may not share a name.
 func LoadInstalls(dir string) (map[string]Install, error) {
-	drops, err := filepath.Glob(filepath.Join(dir, "tools.d", "*.toml"))
+	files, err := configFiles(dir)
 	if err != nil {
-		return nil, fmt.Errorf("glob tools.d: %w", err)
+		return nil, err
 	}
-	slices.Sort(drops)
 	out := map[string]Install{}
 	seen := map[string]string{}
-	for i, p := range append([]string{filepath.Join(dir, "tools.toml")}, drops...) {
+	for i, p := range files {
 		f, err := readFile(p)
 		if err != nil {
 			return nil, err
@@ -178,13 +185,12 @@ func LoadInstalls(dir string) (map[string]Install, error) {
 // LoadAppImages reads the [appimage.NAME] tables of dir/tools.toml and tools.d/*.toml, keyed by
 // the name GearLever lists (minus its commit suffix); a later drop-in beats earlier files.
 func LoadAppImages(dir string) (map[string]AppImage, error) {
-	drops, err := filepath.Glob(filepath.Join(dir, "tools.d", "*.toml"))
+	files, err := configFiles(dir)
 	if err != nil {
-		return nil, fmt.Errorf("glob tools.d: %w", err)
+		return nil, err
 	}
-	slices.Sort(drops)
 	out := map[string]AppImage{}
-	for _, p := range append([]string{filepath.Join(dir, "tools.toml")}, drops...) {
+	for _, p := range files {
 		f, err := readFile(p)
 		if err != nil {
 			return nil, err

@@ -10,6 +10,7 @@ Notable changes to `deckhand`. The format follows
 
 - A Go toolchain on an rc is not offered an older stable (and an ` X:exp` GOVERSION is compared as the version before the space).
 - A nested private Go module is judged against its `<subdir>/` tags, not the clone root's.
+- A private Go module installed on a prerelease is offered a newer prerelease tag.
 
 ### Added
 

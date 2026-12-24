@@ -64,6 +64,39 @@ func TestPrivateNestedModuleUsesSubdirTags(t *testing.T) {
 	}
 }
 
+func TestPrivatePrereleaseSeesNewerPrereleases(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	root := t.TempDir()
+	old := gitclone.GithubRoot
+	gitclone.GithubRoot = root
+	t.Cleanup(func() { gitclone.GithubRoot = old })
+	dir := filepath.Join(root, "o", "priv")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	run("init", "-q")
+	run("-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "i")
+	run("tag", "v1.1.0")
+	run("tag", "v1.2.0-rc.1")
+	run("tag", "v1.2.0-rc.2")
+	t.Setenv("GONOPROXY", "github.com/o/priv")
+	rel, err := gomgr.New().Latest(t.Context(), manager.Pkg{Name: "github.com/o/priv", Version: "v1.2.0-rc.1"}, "")
+	if err != nil || rel.Target != "v1.2.0-rc.2" {
+		t.Fatalf("Latest = %+v, %v", rel, err)
+	}
+}
+
 func TestPrivateFollowsGoGlobs(t *testing.T) {
 	t.Setenv("GONOPROXY", "*.corp.test,github.com/o/priv-*")
 	for mod, want := range map[string]bool{

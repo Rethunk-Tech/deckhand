@@ -212,6 +212,7 @@ func moduleTags(mod string, tags []string) []string {
 // Latest lists the module's releases (and those of its next majors) and picks within ceiling.
 func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (manager.Release, error) {
 	base, cur := splitMajor(p.Name)
+	keepPre := manager.IsPrerelease(p.Version)
 	if private(ctx, p.Name) {
 		dir, ok := gitclone.ForModule(p.Name)
 		if !ok {
@@ -219,13 +220,12 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (ma
 		}
 		var tags []string
 		for _, t := range moduleTags(p.Name, gitclone.Tags(ctx, dir)) {
-			if _, ok := semverish.Parse(t); ok && strings.HasPrefix(t, "v") && !manager.IsPrerelease(t) {
+			if _, ok := semverish.Parse(t); ok && strings.HasPrefix(t, "v") && (keepPre || !manager.IsPrerelease(t)) {
 				tags = append(tags, t)
 			}
 		}
 		return manager.Pick(manager.Semver{}, tags, ceiling), nil
 	}
-	keepPre := manager.IsPrerelease(p.Version)
 	vs, err := m.cache.Get(p.Name, func() ([]string, error) {
 		return m.versions(ctx, base, cur, keepPre)
 	})

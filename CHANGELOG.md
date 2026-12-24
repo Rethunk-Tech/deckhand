@@ -43,6 +43,10 @@ Notable changes to `deckhand`. The format follows
 - A bun git dependency with an `@` in its URL keeps its name.
 - `install` never replaces a file that is already there.
 - With several clones of one name, a binary belongs to the clone holding its commit.
+- A NuGet version its author unlisted is never offered to a `dotnet` tool.
+- Two reports at once can no longer cache one response's ETag with another's body.
+- `dnf` fails only when every enabled repo failed, not when the one repo it refreshed did.
+- More than about 250 AUR packages no longer fail the AUR lookup.
 - A uv tool installed from a clone's subdirectory keeps that subdirectory when reinstalled.
 
 ### Added

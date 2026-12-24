@@ -5,6 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,3 +100,71 @@ func TestReleaseLandsOnlyWithItsPinnedChecksum(t *testing.T) {
 		t.Fatalf("installed %v, %v, dir %v", fi, err, left)
 	}
 }
+
+func TestReleaseRefusesAnExistingDest(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(bin, "tool")
+	if err := os.WriteFile(dest, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("good"))
+	o := install.Options{Home: home, Fetch: func(_ context.Context, _ string) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader("good")), nil
+	}}
+	rel := tools.Release{Repo: "o/r", Version: "1.2.3", Asset: "a", SHA256: hex.EncodeToString(sum[:])}
+	var out strings.Builder
+	if n := install.Run(t.Context(), &out, map[string]tools.Install{"tool": {Release: &rel}}, o); n != 1 || !strings.Contains(out.String(), "already exists") {
+		t.Fatalf("file: missing %d\n%s", n, out.String())
+	}
+	if b, _ := os.ReadFile(dest); string(b) != "old" {
+		t.Fatal("overwrote the file")
+	}
+	_ = os.Remove(dest)
+	if err := os.Symlink(filepath.Join(bin, "missing"), dest); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if n := install.Run(t.Context(), &out, map[string]tools.Install{"tool": {Release: &rel}}, o); n != 1 || !strings.Contains(out.String(), "already exists") {
+		t.Fatalf("symlink: missing %d\n%s", n, out.String())
+	}
+	if _, err := os.Lstat(dest); err != nil {
+		t.Fatal("removed the symlink")
+	}
+}
+
+func TestFailedDownloadInstallsNothing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "no", http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+	orig := http.DefaultTransport
+	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		r := req.Clone(req.Context())
+		u, err := url.Parse(srv.URL)
+		if err != nil {
+			return nil, err
+		}
+		r.URL.Scheme, r.URL.Host = u.Scheme, u.Host
+		return orig.RoundTrip(r)
+	})
+	t.Cleanup(func() { http.DefaultTransport = orig })
+	rel := tools.Release{Repo: "o/r", Version: "1.2.3", Asset: "a", SHA256: strings.Repeat("0", 64)}
+	var out strings.Builder
+	if n := install.Run(t.Context(), &out, map[string]tools.Install{"tool": {Release: &rel}}, install.Options{Home: home}); n != 1 || !strings.Contains(out.String(), "404") {
+		t.Fatalf("missing %d\n%s", n, out.String())
+	}
+	if ents, err := os.ReadDir(filepath.Join(home, ".local", "bin")); err != nil || len(ents) != 0 {
+		t.Fatalf("dest %v %v", ents, err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

@@ -50,6 +50,9 @@ func release(ctx context.Context, o Options, name string, r tools.Release, w io.
 		return err
 	}
 	dest := filepath.Join(bin, name)
+	if _, err := os.Lstat(dest); err == nil {
+		return fmt.Errorf("%s already exists", dest)
+	}
 	if err := os.Rename(part, dest); err != nil {
 		return err
 	}

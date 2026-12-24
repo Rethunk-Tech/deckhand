@@ -62,14 +62,10 @@ func (m *Manager) goEnv(ctx context.Context, key string) string {
 	}
 	out, err := sh.Run(ctx, "/", nil, "go", "env", key)
 	if err != nil {
-		out = ""
-	} else {
-		out = strings.TrimSpace(out)
+		return ""
 	}
-	actual, loaded := m.env.LoadOrStore(key, out)
-	if s, ok := actual.(string); ok && loaded {
-		return s
-	}
+	out = strings.TrimSpace(out)
+	m.env.Store(key, out)
 	return out
 }
 

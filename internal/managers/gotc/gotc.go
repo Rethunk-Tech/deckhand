@@ -57,9 +57,10 @@ func goVer(s string) string {
 	return "go" + s
 }
 
-// newer reports whether Go version a is above b (rc, X: suffixes, dotted minors).
+// newer reports whether Go version a is above b. Nothing is newer than a build version cannot
+// parse (devel): offering it a stable release could be a downgrade.
 func newer(a, b string) bool {
-	return version.Compare(goVer(a), goVer(b)) > 0
+	return version.IsValid(goVer(b)) && version.Compare(goVer(a), goVer(b)) > 0
 }
 
 func latestStable(ctx context.Context) (string, error) {

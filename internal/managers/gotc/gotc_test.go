@@ -25,6 +25,7 @@ func TestNewer(t *testing.T) {
 		{"1.28.0", "1.28rc1", true},
 		{"1.28rc1", "1.28.0", false},
 		{"1.27.5 X:exp", "1.27.5", false},
+		{"1.27.5", "devel go1.29-abcdef", false},
 		{"1.27.5", "1.27.5 X:exp", false},
 	} {
 		if got := newer(c.a, c.b); got != c.want {

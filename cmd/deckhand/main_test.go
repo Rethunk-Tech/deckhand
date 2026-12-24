@@ -82,6 +82,15 @@ func TestVersionFlag(t *testing.T) {
 	}
 }
 
+func TestHoldRejectsShortFlags(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if code := run(t.Context(), []string{"hold", "-h", "--skip"}, io.Discard, io.Discard); code != exitUsage {
+		t.Errorf("short flag exit = %d, want %d", code, exitUsage)
+	}
+}
+
 func TestSkipOnlyInFindsAVersionHoldRefusal(t *testing.T) {
 	t.Parallel()
 	rep := report.Report{Current: []report.Row{{Manager: "uv"}}, Info: []report.Row{{Manager: "clone"}}}

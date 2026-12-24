@@ -180,7 +180,7 @@ func runHold(ctx context.Context, args []string, stdout, stderr io.Writer) error
 				reason = args[i]
 			}
 		default:
-			if strings.HasPrefix(a, "--") {
+			if strings.HasPrefix(a, "-") {
 				return usageError{"unknown flag " + a}
 			}
 			pos = append(pos, a)

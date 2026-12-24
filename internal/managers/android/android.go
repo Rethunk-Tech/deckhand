@@ -74,6 +74,9 @@ func (m *Manager) Installed(context.Context) ([]manager.Pkg, error) {
 		if err != nil || !d.IsDir() {
 			return nil
 		}
+		if strings.HasPrefix(d.Name(), ".deckhand-") {
+			return filepath.SkipDir
+		}
 		f, err := os.Open(filepath.Join(path, "source.properties")) //nolint:gosec // path comes from walking the SDK root
 		if err != nil {
 			return nil

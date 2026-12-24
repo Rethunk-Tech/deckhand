@@ -16,6 +16,7 @@ Notable changes to `deckhand`. The format follows
 - `dotnet` orders a prerelease tool version below its release, so an installed preview is not dropped as unorderable.
 - `dotnet` strips the trailing comma from a tool's command list so the row is not flagged as a ghost.
 - Android command-line tools download is bounded to 15 minutes so a stall cannot hold the apply lock.
+- Android ignores leftover `.deckhand-*` bootstrap directories when listing SDK packages.
 
 ### Added
 

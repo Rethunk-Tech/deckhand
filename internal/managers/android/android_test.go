@@ -132,6 +132,22 @@ func TestReportAndBootstrap(t *testing.T) {
 	}
 }
 
+func TestInstalledSkipsLeftoverBootstrapDirs(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "platform-tools", "Pkg.Revision=38.0.0\n")
+	write(t, root, "cmdline-tools/.deckhand-123/out/cmdline-tools", "Pkg.Revision=1\n")
+	pkgs, err := android.NewAt(root).Installed(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pkgs {
+		if strings.Contains(p.Name, ".deckhand-") {
+			t.Fatalf("leftover listed: %+v", pkgs)
+		}
+	}
+}
+
 func TestBootstrapDownloadHonoursDeadline(t *testing.T) {
 	manifest := "<root>" + rp("cmdline-tools;latest", "24", "", "", "channel-0", "deadbeef", "cl.zip") + "</root>"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

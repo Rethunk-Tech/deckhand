@@ -13,6 +13,7 @@ Notable changes to `deckhand`. The format follows
 - A private Go module installed on a prerelease is offered a newer prerelease tag.
 - A `+incompatible` Go module version is ignored unless that is what is installed.
 - A `gopkg.in` install path is left unchanged (no extra `/vN`).
+- `dotnet` orders a prerelease tool version below its release, so an installed preview is not dropped as unorderable.
 
 ### Added
 

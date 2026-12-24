@@ -10,6 +10,20 @@ import (
 	"github.com/Rethunk-Tech/deckhand/internal/managers/dotnet"
 )
 
+func TestCompareOrdersPrereleasesBySemver(t *testing.T) {
+	t.Parallel()
+	m := dotnet.New()
+	if c, ok := m.Compare("2.0.0-preview.1", "2.0.0"); !ok || c >= 0 {
+		t.Errorf("preview vs release = %d, %v", c, ok)
+	}
+	if c, ok := m.Compare("2.0.0-preview.1", "2.0.0-preview.2"); !ok || c >= 0 {
+		t.Errorf("preview.1 vs preview.2 = %d, %v", c, ok)
+	}
+	if c, ok := m.Compare("11.1.0.9782-preview.1", "11.1.0.9782"); !ok || c >= 0 {
+		t.Errorf("four-part preview = %d, %v", c, ok)
+	}
+}
+
 func TestFourPartVersionsOrderNumerically(t *testing.T) {
 	t.Parallel()
 	m := dotnet.New()

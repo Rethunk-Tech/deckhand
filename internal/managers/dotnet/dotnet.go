@@ -49,8 +49,64 @@ func numbers(v string) ([]int, bool) {
 }
 
 // Compare orders dotted numeric versions of any length (NuGet allows four parts).
+// A prerelease sits below its release; prereleases of the same numbers follow semver.
 func (*Manager) Compare(a, b string) (int, bool) {
-	return manager.CompareDotted(a, b)
+	an, ap := splitPre(a)
+	bn, bp := splitPre(b)
+	c, ok := manager.CompareDotted(an, bn)
+	if !ok || c != 0 {
+		return c, ok
+	}
+	if ap == bp {
+		return 0, true
+	}
+	if ap == "" {
+		return 1, true
+	}
+	if bp == "" {
+		return -1, true
+	}
+	return cmpPre(ap, bp), true
+}
+
+func splitPre(v string) (numeric, pre string) {
+	numeric, pre, _ = strings.Cut(v, "-")
+	return numeric, pre
+}
+
+func cmpPre(a, b string) int {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := range max(len(as), len(bs)) {
+		if i >= len(as) {
+			return -1
+		}
+		if i >= len(bs) {
+			return 1
+		}
+		an, aErr := strconv.Atoi(as[i])
+		bn, bErr := strconv.Atoi(bs[i])
+		switch {
+		case aErr == nil && bErr == nil:
+			if an != bn {
+				if an < bn {
+					return -1
+				}
+				return 1
+			}
+		case aErr == nil:
+			return -1
+		case bErr == nil:
+			return 1
+		default:
+			if as[i] != bs[i] {
+				if as[i] < bs[i] {
+					return -1
+				}
+				return 1
+			}
+		}
+	}
+	return 0
 }
 
 // Ceiling is the highest version within the first non-zero component, as for semver.

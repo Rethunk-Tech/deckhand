@@ -123,12 +123,13 @@ func PlanSystem(w io.Writer, byID map[string]manager.Manager, rep *report.Report
 }
 
 // RunSystem runs each transaction and decides what was applied by re-reading versions, so a
-// declined prompt is a failure whatever the command exits with. ranDNF reports that dnf ran.
-func RunSystem(ctx context.Context, w io.Writer, byID map[string]manager.Manager, txns []Txn, h Host) (failed int, ranDNF bool) {
+// declined prompt is a failure whatever the command exits with. ranDNF reports that dnf ran, moved
+// the packages it changed.
+func RunSystem(ctx context.Context, w io.Writer, byID map[string]manager.Manager, txns []Txn, h Host) (failed int, ranDNF bool, moved []string) {
 	for _, t := range txns {
 		if ctx.Err() != nil {
 			fmt.Fprintln(w, "interrupted")
-			return failed + 1, ranDNF
+			return failed + 1, ranDNF, moved
 		}
 		if t.Err != nil {
 			fmt.Fprintf(w, "FAIL %s: %v\n", t.ID, t.Err)
@@ -169,10 +170,28 @@ func RunSystem(ctx context.Context, w io.Writer, byID map[string]manager.Manager
 				failed++
 			default:
 				fmt.Fprintf(w, "ok   %s %s -> %s\n", r.Key, before[i], after)
+				if t.ID == "dnf" {
+					moved = append(moved, r.Tool)
+				}
 			}
 		}
 	}
-	return failed, ranDNF
+	return failed, ranDNF, moved
+}
+
+// FollowRecipes widens a named run's filters to the lpf target of each upgraded lpf-* recipe: the
+// recipe only builds that target, which stays old until lpf rebuilds it.
+func FollowRecipes(filters, moved []string) []string {
+	if len(filters) == 0 {
+		return filters // empty already means every row
+	}
+	out := slices.Clone(filters)
+	for _, name := range moved {
+		if target, ok := strings.CutPrefix(strings.TrimSuffix(name, ".noarch"), "lpf-"); ok {
+			out = append(out, "lpf:"+target)
+		}
+	}
+	return out
 }
 
 // Reread replaces m's rows in rep with what it lists now, under the same filters.

@@ -45,7 +45,7 @@ func TestRunSystem(t *testing.T) {
 		dnf.ver["a"] = "2"
 		return nil
 	}}
-	failed, ran := apply.RunSystem(t.Context(), &w, byID, txns, h)
+	failed, ran, _ := apply.RunSystem(t.Context(), &w, byID, txns, h)
 	if failed != 1 || !ran || calls != 1 || !strings.Contains(w.String(), "ok   dnf:a 1 -> 2") || !strings.Contains(w.String(), "FAIL dnf:b: not applied") {
 		t.Errorf("failed %d ran %v calls %d:\n%s", failed, ran, calls, w.String())
 	}

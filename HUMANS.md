@@ -77,7 +77,7 @@ gate
 
 ## System packages
 
-`apply --system` adds system packages to a normal apply; name filters still narrow it. System managers run first, one transaction each, and lpf rows are re-read after dnf.
+`apply --system` adds system packages to a normal apply; name filters still narrow it. System managers run first, one transaction each, and lpf rows are re-read after dnf, so an upgraded recipe rebuilds its target in the same run; naming only the `lpf-*` recipe does too.
 
 - dnf: `sudo dnf upgrade [--exclude=HELD...] [NAME.ARCH...]`, with dnf's own summary and prompt. dnf warns there when it will invalidate a pending offline transaction.
 - AUR: `paru` (else `yay`) `-Sua`, or `-S --aur NAME...` when named, with `--ignore=HELD,...`; never as root, and the sync databases are not refreshed.

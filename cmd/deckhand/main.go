@@ -111,6 +111,12 @@ Exit codes: 0 nothing left missing; 1 something is (dry run included); 2 usage, 
 // verbUsage is each verb's usage, printed for `VERB --help` or `VERB -h` before the verb does anything.
 var verbUsage = map[string]string{"hold": usageHold, "apply": usageApply, "install": usageInstall}
 
+// Vars so a test can drive apply with fake managers and a fake terminal.
+var (
+	allManagers = registry.All
+	newHost     = apply.NewHost
+)
+
 func isHelp(a string) bool { return a == "--help" || a == "-h" }
 
 func main() {
@@ -268,10 +274,11 @@ func runSystem(ctx context.Context, w io.Writer, byID map[string]manager.Manager
 	if dry || len(txns) == 0 {
 		return txns, failed
 	}
-	n, ranDNF := apply.RunSystem(ctx, w, byID, txns, host)
+	n, ranDNF, moved := apply.RunSystem(ctx, w, byID, txns, host)
 	failed += n
 	// A dnf upgrade can bring new lpf recipes: rebuild their targets in this run.
 	if ranDNF && byID["lpf"] != nil {
+		ro.Filters = apply.FollowRecipes(ro.Filters, moved)
 		if err := apply.Reread(ctx, rep, byID["lpf"], ro); err != nil {
 			fmt.Fprintf(w, "FAIL lpf check: %v\n", err)
 			failed++
@@ -520,7 +527,7 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 		return exitError, err
 	}
 	o.Holds = holds
-	detected, _ := registry.Split(registry.All())
+	detected, _ := registry.Split(allManagers())
 	if system {
 		aliasDNF(detected)
 	}
@@ -547,7 +554,7 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	for _, m := range detected {
 		byID[m.ID()] = m
 	}
-	host := apply.NewHost()
+	host := newHost()
 	var txns []apply.Txn
 	var failed int
 	if system {

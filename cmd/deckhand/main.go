@@ -40,6 +40,73 @@ type usageError struct{ msg string }
 
 func (e usageError) Error() string { return e.msg }
 
+// usageTop is printed for --help, -h and `help` alone.
+const usageTop = `usage: deckhand [--json] [--all] [--managers] [--timings] [[MANAGER:]TOOL...]
+       deckhand hold [[MANAGER:]TOOL VERSION|--skip] [--until DATE] [--reason TEXT]
+       deckhand hold --rm [MANAGER:]TOOL
+       deckhand apply [--major] [--dry-run] [[MANAGER:]TOOL...]
+       deckhand install [--dry-run]
+       deckhand --version | --help | -h | help
+
+With no verb, deckhand reports which tools have a newer release (read-only). Filters name rows:
+TOOL, or MANAGER:TOOL for one manager's row.
+  --json      machine-readable report (actionable, major, info, current, managers, degraded)
+  --all       also the current rows and the quiet info rows
+  --managers  which managers were detected, and which were skipped
+  --timings   where the run spent its time, on stderr
+
+Each verb takes --help or -h for its own usage: deckhand hold|apply|install --help
+
+Exit codes:
+  0  nothing actionable (apply: everything done)
+  1  an update is available (apply: a failure, or a named row was not applied)
+  2  usage error, unknown tool, or no manager answered
+  3  runtime error, a panic included
+  4  another apply holds the lock (apply, install)
+`
+
+const usageHold = `usage: deckhand hold                                  list the holds
+       deckhand hold [MANAGER:]TOOL VERSION [--until DATE] [--reason TEXT]
+       deckhand hold [MANAGER:]TOOL --skip [--until DATE] [--reason TEXT]
+       deckhand hold --rm [MANAGER:]TOOL
+
+VERSION caps the tool there: it still updates up to it. --skip holds it with no cap (clone takes
+--skip only). --until DATE (YYYY-MM-DD) ends the hold. A hold that names no current row is saved
+with a warning.
+
+Exit codes: 0 saved, removed or listed; 2 usage (unknown manager, VERSION that is not orderable,
+no hold to remove); 3 runtime error.
+`
+
+const usageApply = `usage: deckhand apply [--major] [--dry-run] [[MANAGER:]TOOL...]
+
+Updates the actionable rows one at a time under the apply lock, re-reading each version after its
+update. With no TOOL named it first runs brew update, and ends with brew cleanup, flatpak uninstall
+--unused, uv cache prune and npm cache verify.
+  --major    also apply major-version updates
+  --dry-run  list the steps and run none; takes no lock
+
+Exit codes: 0 all done; 1 a failure, or a named row was not applied (dry run: something would
+update, is refused or cannot be checked); 2 usage or no manager answered; 3 runtime error;
+4 another apply holds the lock.
+`
+
+const usageInstall = `usage: deckhand install [--dry-run]
+
+Installs the [install.NAME] tools from tools.toml or tools.d that are missing, through go, uv, bun,
+cargo or a sha256-pinned GitHub release binary, in user space. A present tool is never touched. A
+missing manager prints the command that gets it; the rest still install.
+  --dry-run  list what is missing and install nothing; takes no lock
+
+Exit codes: 0 nothing left missing; 1 something is (dry run included); 2 usage, or no
+[install.NAME] table listed; 3 runtime error; 4 another apply holds the lock.
+`
+
+// verbUsage is each verb's usage, printed for `VERB --help` or `VERB -h` before the verb does anything.
+var verbUsage = map[string]string{"hold": usageHold, "apply": usageApply, "install": usageInstall}
+
+func isHelp(a string) bool { return a == "--help" || a == "-h" }
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
@@ -66,6 +133,16 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) (int
 	if len(args) == 1 && args[0] == "--version" {
 		fmt.Fprintln(stdout, versionLine())
 		return exitOK, nil
+	}
+	if len(args) == 1 && (isHelp(args[0]) || args[0] == "help") {
+		fmt.Fprint(stdout, usageTop)
+		return exitOK, nil
+	}
+	if len(args) > 0 && slices.ContainsFunc(args[1:], isHelp) {
+		if u, ok := verbUsage[args[0]]; ok {
+			fmt.Fprint(stdout, u)
+			return exitOK, nil
+		}
 	}
 	if len(args) > 0 && args[0] == "hold" {
 		return failure(runHold(ctx, args[1:], stdout, stderr))

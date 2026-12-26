@@ -10,6 +10,7 @@ go install github.com/Rethunk-Tech/deckhand/cmd/deckhand@latest
 
 ```bash
 deckhand                  # what needs attention
+deckhand --help           # usage: every verb, flag and exit code
 deckhand --json --all     # every tool, machine-readable
 deckhand uv:ruff          # one tool of one manager
 deckhand --managers       # which managers were detected

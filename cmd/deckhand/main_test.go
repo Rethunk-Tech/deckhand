@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -86,8 +87,35 @@ func TestHoldRejectsShortFlags(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
-	if code := run(t.Context(), []string{"hold", "-h", "--skip"}, io.Discard, io.Discard); code != exitUsage {
+	if code := run(t.Context(), []string{"hold", "-x", "--skip"}, io.Discard, io.Discard); code != exitUsage {
 		t.Errorf("short flag exit = %d, want %d", code, exitUsage)
+	}
+}
+
+// Help must return before the apply lock, a network lookup or a write: the homes it could touch stay empty.
+func TestHelpPrintsUsageAndDoesNoWork(t *testing.T) {
+	home, cfg, cache := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("PATH", t.TempDir())
+	check := func(args []string, prefix string) {
+		t.Helper()
+		var out, errb strings.Builder
+		if c := run(t.Context(), args, &out, &errb); c != 0 || !strings.HasPrefix(out.String(), prefix) || errb.Len() != 0 {
+			t.Errorf("%v: code %d, stdout %q, stderr %q", args, c, out.String(), errb.String())
+		}
+	}
+	for _, a := range []string{"--help", "-h", "help"} {
+		check([]string{a}, "usage: deckhand ")
+	}
+	for _, args := range [][]string{{"hold", "--help"}, {"hold", "uv:ruff", "1.0", "-h"}, {"apply", "--help"}, {"apply", "--major", "-h"}, {"install", "--help"}, {"install", "-h"}} {
+		check(args, "usage: deckhand "+args[0])
+	}
+	for _, d := range []string{home, cfg, cache} {
+		if entries, _ := os.ReadDir(d); len(entries) != 0 {
+			t.Errorf("help wrote to %s: %v", d, entries)
+		}
 	}
 }
 

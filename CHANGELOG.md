@@ -8,6 +8,7 @@ Notable changes to `deckhand`. The format follows
 
 ### Fixed
 
+- `--help`, `-h` and `help` print the usage and exit 0 (they exited 2 as an unknown flag or tool); `hold`, `apply` and `install` print their own usage for `--help` or `-h` before doing anything.
 - A Go toolchain on an rc is not offered an older stable (and an ` X:exp` GOVERSION is compared as the version before the space).
 - A nested private Go module is judged against its `<subdir>/` tags, not the clone root's.
 - A private Go module installed on a prerelease is offered a newer prerelease tag.

@@ -12,16 +12,26 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/charmbracelet/x/term"
+
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
 )
 
 // Manager reads rpm and lpf's files. It never runs lpf to report: without the pkg-build group
 // active even `lpf state` opens a dialog.
-type Manager struct{ manager.Judge }
+type Manager struct {
+	manager.Judge
+	// SG is the sg that enters the pkg-build group; Homebrew's ast-grep is also `sg`.
+	SG string
+	// Terminal reports whether stdin is a terminal someone can answer on.
+	Terminal func() bool
+}
 
 // New returns the manager.
-func New() *Manager { return &Manager{} }
+func New() *Manager {
+	return &Manager{SG: "/usr/bin/sg", Terminal: func() bool { return term.IsTerminal(os.Stdin.Fd()) }}
+}
 
 // ID is the manager id used in MANAGER: and JSON.
 func (*Manager) ID() string { return "lpf" }
@@ -109,21 +119,39 @@ func (*Manager) Latest(_ context.Context, p manager.Pkg, _ string) (manager.Rele
 	return manager.Release{Decided: true, Outdated: v != p.Version, Target: v, Overall: v}, nil
 }
 
-// Update runs `lpf update` for one target with no display and no terminal, so a licence or password
-// prompt fails instead of waiting unseen. A recipe with a licence to accept is not started at all.
-func (*Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, error) {
+// Update runs `lpf update` for one target. From a terminal with DISPLAY (lpf opens its dialogs on
+// nothing else, WAYLAND_DISPLAY alone included) the user answers its prompts. Otherwise it runs with
+// no display and no terminal, so a prompt fails instead of waiting unseen, and a recipe with a
+// licence to accept is not started at all.
+func (m *Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, error) {
 	if !safeName.MatchString(p.Name) {
 		return "", fmt.Errorf("lpf: unsafe package name %q", p.Name)
 	}
-	if eula, _ := os.ReadDir(filepath.Join(dataDir(), "packages", p.Name, "eula")); len(eula) > 0 {
-		return "", fmt.Errorf("lpf: %s asks you to accept its licence, run: %s", p.Name, command(p.Name))
+	var out string
+	var err error
+	how := "unattended"
+	if os.Getenv("DISPLAY") != "" && m.Terminal() {
+		how = "by lpf (licence declined, dialog closed or build failed)"
+		err = m.interactive(ctx, p.Name)
+	} else {
+		if eula, _ := os.ReadDir(filepath.Join(dataDir(), "packages", p.Name, "eula")); len(eula) > 0 {
+			return "", fmt.Errorf("lpf: %s asks you to accept its licence, run: %s", p.Name, command(p.Name))
+		}
+		// setsid drops the terminal sudo would prompt on, and keeps lpf's process-group kill off deckhand.
+		out, err = sh.Combined(ctx, "", nil, "setsid", "-w", m.SG, "pkg-build", "-c",
+			"PATH=/usr/bin:/usr/sbin exec /usr/bin/lpf -n update "+p.Name)
 	}
-	// setsid drops the terminal sudo would prompt on, and keeps lpf's process-group kill off deckhand.
-	out, err := sh.Combined(ctx, "", nil, "setsid", "-w", "/usr/bin/sg", "pkg-build", "-c",
-		"PATH=/usr/bin:/usr/sbin exec /usr/bin/lpf -n update "+p.Name)
 	// lpf's exit status does not say whether the target moved.
 	if installed(ctx, p.Name) != p.Meta["next"] {
-		return out, fmt.Errorf("lpf: %s was not rebuilt unattended, run: %s", p.Name, command(p.Name))
+		return out, fmt.Errorf("lpf: %s was not rebuilt %s, run: %s", p.Name, how, command(p.Name))
 	}
 	return out, err
+}
+
+// interactive hands lpf the terminal: nothing is captured and nothing times out.
+func (m *Manager) interactive(ctx context.Context, name string) error {
+	fmt.Fprintf(os.Stderr, "lpf: opening dialogs to rebuild %s; answer them to continue\n", name)
+	cmd := exec.CommandContext(ctx, m.SG, "pkg-build", "-c", "PATH=/usr/bin:/usr/sbin exec /usr/bin/lpf update "+name) //nolint:gosec // G204: name matches safeName
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd.Run()
 }

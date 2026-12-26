@@ -83,6 +83,7 @@ const usageApply = `usage: deckhand apply [--major] [--dry-run] [[MANAGER:]TOOL.
 Updates the actionable rows one at a time under the apply lock, re-reading each version after its
 update. With no TOOL named it first runs brew update, and ends with brew cleanup, flatpak uninstall
 --unused, uv cache prune and npm cache verify.
+An lpf row run from a terminal with DISPLAY opens lpf's licence and password dialogs.
   --major    also apply major-version updates
   --dry-run  list the steps and run none; takes no lock
 

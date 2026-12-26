@@ -8,7 +8,7 @@ Notable changes to `deckhand`. The format follows
 
 ### Added
 
-- `lpf` manager: a locally built package (RPM Fusion `lpf-*` recipe) behind its recipe is reported, and `apply` runs `lpf update` for it unattended, printing the command to paste when a licence or password is needed.
+- `lpf` manager: a locally built package (RPM Fusion `lpf-*` recipe) behind its recipe is reported, and `apply` runs `lpf update` for it: from a terminal with `DISPLAY` lpf opens its licence and password dialogs; otherwise it runs unattended and prints the command to paste when a licence or password is needed.
 
 ### Fixed
 

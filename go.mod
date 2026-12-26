@@ -14,6 +14,7 @@ require (
 	github.com/Rethunk-Tech/go-httpkit v0.3.3
 	github.com/Rethunk-Tech/go-safefs v0.10.1
 	github.com/Rethunk-Tech/go-semverish v0.3.2
+	github.com/charmbracelet/x/term v0.2.2
 	github.com/pelletier/go-toml/v2 v2.4.3
 	golang.org/x/mod v0.44.0
 )
@@ -65,7 +66,6 @@ require (
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
 	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1 // indirect
 	github.com/charmbracelet/x/ansi v0.12.2 // indirect
-	github.com/charmbracelet/x/term v0.2.2 // indirect
 	github.com/charmbracelet/x/termios v0.1.1 // indirect
 	github.com/charmbracelet/x/windows v0.2.2 // indirect
 	github.com/ckaznocha/intrange v0.3.1 // indirect

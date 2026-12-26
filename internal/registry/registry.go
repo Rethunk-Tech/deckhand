@@ -20,6 +20,7 @@ import (
 	"github.com/Rethunk-Tech/deckhand/internal/managers/flatpak"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/gomgr"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/gotc"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/lpf"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/npm"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/rustup"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/selfupd"
@@ -29,7 +30,7 @@ import (
 )
 
 // SkipOnlyHolds are the managers that cannot take a version ceiling.
-var SkipOnlyHolds = []string{"clone", "flatpak", "appimage"}
+var SkipOnlyHolds = []string{"clone", "flatpak", "appimage", "lpf"}
 
 // All returns every manager, detected or not.
 func All() []manager.Manager {
@@ -37,7 +38,7 @@ func All() []manager.Manager {
 	a := android.New()
 	return []manager.Manager{
 		clone.New(), gomgr.New(), cargo.New(), rustup.New(), uv.New(), bun.New(), bunrt.New(), gotc.New(),
-		b, flatpak.New(), snap.New(), dnf.New(), aur.New(), dotnet.New(), npm.New(b.Prefixes), a, selfupd.New(), appimage.New(), unowned.New(a.Prefixes),
+		b, flatpak.New(), snap.New(), dnf.New(), lpf.New(), aur.New(), dotnet.New(), npm.New(b.Prefixes), a, selfupd.New(), appimage.New(), unowned.New(a.Prefixes),
 	}
 }
 

@@ -6,6 +6,10 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `lpf` manager: a locally built package (RPM Fusion `lpf-*` recipe) behind its recipe is reported, and `apply` runs `lpf update` for it unattended, printing the command to paste when a licence or password is needed.
+
 ### Fixed
 
 - `--help`, `-h` and `help` print the usage and exit 0 (they exited 2 as an unknown flag or tool); `hold`, `apply` and `install` print their own usage for `--help` or `-h` before doing anything.

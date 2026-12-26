@@ -11,7 +11,7 @@ func TestAllClaimOrder(t *testing.T) {
 	t.Parallel()
 	want := []string{
 		"clone", "go", "cargo", "rustup", "uv", "bun", "bunrt", "gotc",
-		"brew", "flatpak", "snap", "dnf", "aur", "dotnet", "npm", "android", "self", "appimage", "unowned",
+		"brew", "flatpak", "snap", "dnf", "lpf", "aur", "dotnet", "npm", "android", "self", "appimage", "unowned",
 	}
 	var got []string
 	for _, m := range registry.All() {

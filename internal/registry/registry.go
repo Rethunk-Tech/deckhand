@@ -32,6 +32,14 @@ import (
 // SkipOnlyHolds are the managers that cannot take a version ceiling.
 var SkipOnlyHolds = []string{"clone", "flatpak", "appimage", "lpf"}
 
+// system are the managers that install system-wide; flatpak's system installation only.
+var system = []string{"flatpak", "snap", "dnf", "lpf", "aur"}
+
+// System keeps the managers --system reports.
+func System(all []manager.Manager) []manager.Manager {
+	return slices.DeleteFunc(slices.Clone(all), func(m manager.Manager) bool { return !slices.Contains(system, m.ID()) })
+}
+
 // All returns every manager, detected or not.
 func All() []manager.Manager {
 	b := brew.New()

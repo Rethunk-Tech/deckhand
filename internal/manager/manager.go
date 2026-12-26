@@ -249,3 +249,11 @@ type Refresher interface {
 type Finisher interface {
 	Finish(ctx context.Context) (string, error)
 }
+
+// Transactor is implemented by a system package manager: apply --system upgrades it in one command
+// that owns the terminal, never row by row through Update.
+type Transactor interface {
+	Versioner
+	// Transaction is the argv upgrading pending, or everything when all is set, never past held.
+	Transaction(pending, held []string, all bool) ([]string, error)
+}

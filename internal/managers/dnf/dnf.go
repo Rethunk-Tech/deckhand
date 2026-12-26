@@ -1,4 +1,4 @@
-// Package dnf reports rpm updates and looks up single rpm-owned tools; it never applies.
+// Package dnf reports rpm updates, looks up single rpm-owned tools and builds the upgrade command.
 package dnf
 
 import (
@@ -18,8 +18,12 @@ import (
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
 )
 
-// Manager is the report-only dnf manager.
-type Manager struct{ manager.Judge }
+// Manager is the dnf manager.
+type Manager struct {
+	manager.Judge
+	// Alias lets a filter name a row without its arch; set by --system.
+	Alias bool
+}
 
 // New returns the manager.
 func New() *Manager { return &Manager{} }
@@ -43,7 +47,7 @@ var checkUpdateTimeout = 5 * time.Minute
 
 // Installed runs `dnf check-update --assumeno` (stdin closed; exit 100 means updates): the plain
 // form, since --json prints {} and exit 0 even when a repo fails GPG verification.
-func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
+func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	ctx, cancel := context.WithTimeout(ctx, checkUpdateTimeout)
 	defer cancel()
 	SeedKeys("/var/cache/libdnf5", userCache())
@@ -61,6 +65,11 @@ func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 	}
 	if len(pkgs) > 0 {
 		fillInstalled(ctx, pkgs)
+	}
+	for _, p := range pkgs {
+		if i := strings.LastIndex(p.Name, "."); m.Alias && i > 0 {
+			p.Meta["alias"] = p.Name[:i]
+		}
 	}
 	return pkgs, nil
 }
@@ -116,7 +125,7 @@ func Parse(out string) []manager.Pkg {
 		case m != nil:
 			pkgs = append(pkgs, manager.Pkg{
 				Name: m[1] + "." + m[2], Flags: []string{"system"}, Meta: map[string]string{"next": m[3], "info_latest": "1"},
-				Note: "sudo dnf upgrade " + m[1],
+				Note: "sudo dnf upgrade " + m[1] + " (or deckhand apply --system)",
 			})
 		case strings.Contains(line, "verification error"):
 			failed[repo] = true
@@ -159,9 +168,27 @@ func (*Manager) Latest(_ context.Context, p manager.Pkg, _ string) (manager.Rele
 	return manager.Release{Decided: true, Outdated: v != "", Target: v, Overall: v}, nil
 }
 
-// Update is never applied: root work is printed, not run.
+// Transaction is one `sudo dnf upgrade`, with no -y so dnf shows its summary and asks.
+func (*Manager) Transaction(pending, held []string, all bool) ([]string, error) {
+	argv := []string{"sudo", "dnf", "upgrade"}
+	for _, h := range held {
+		argv = append(argv, "--exclude="+h)
+	}
+	if !all {
+		argv = append(argv, pending...)
+	}
+	return argv, nil
+}
+
+// InstalledVersion is every installed EVR of name, so a second kernel counts as a move.
+func (*Manager) InstalledVersion(ctx context.Context, name string) (string, error) {
+	out, err := sh.Run(ctx, "", nil, "rpm", "-q", "--qf", "%{EVR} ", name)
+	return strings.TrimSpace(out), err
+}
+
+// Update is never applied row by row: Transaction upgrades.
 func (*Manager) Update(context.Context, manager.Pkg, string) (string, error) {
-	return "", errors.New("dnf rows are report only: run the sudo dnf upgrade line")
+	return "", errors.New("dnf rows apply only in one transaction: deckhand apply --system")
 }
 
 // Lookup describes one rpm-owned tool as current: by its PATH binary (fd -> fd-find), else by package name.

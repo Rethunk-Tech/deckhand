@@ -93,7 +93,7 @@ func addLookups(ctx context.Context, rows []Row, o Options) []Row {
 			mgr, tool = "", f
 		}
 		if slices.ContainsFunc(rows, func(r Row) bool {
-			return named(r, []string{f})
+			return Named(r, []string{f})
 		}) {
 			continue
 		}
@@ -260,7 +260,7 @@ func speculate(ctx context.Context, lists []listed, done []chan struct{}, sem ch
 			}
 			for _, p := range claim(l.pkgs, claimed) {
 				s := &specRow{pre: newRow(l.m, p)}
-				if !named(s.pre, o.Filters) {
+				if !Named(s.pre, o.Filters) {
 					continue
 				}
 				out[s.pre.Key] = s
@@ -425,9 +425,9 @@ func newRow(m manager.Manager, p manager.Pkg) Row {
 	}
 }
 
-// named reports whether r is selected by filters (every row when there are none), by the rule
+// Named reports whether r is selected by filters (every row when there are none), by the rule
 // filter applies.
-func named(r Row, filters []string) bool {
+func Named(r Row, filters []string) bool {
 	if len(filters) == 0 {
 		return true
 	}
@@ -436,7 +436,7 @@ func named(r Row, filters []string) bool {
 		if !qualified {
 			mgr, tool = "", f
 		}
-		if (mgr == "" || r.Manager == mgr) && (r.Tool == tool || slices.Contains(r.Bins, tool)) {
+		if (mgr == "" || r.Manager == mgr) && (r.Tool == tool || tool != "" && r.pkg.Meta["alias"] == tool || slices.Contains(r.Bins, tool)) {
 			return true
 		}
 	}
@@ -455,7 +455,7 @@ func filter(rows []Row, filters []string, ms []ManagerStatus) ([]Row, error) {
 		}
 		hit := false
 		for _, r := range rows {
-			if named(r, []string{f}) {
+			if Named(r, []string{f}) {
 				hit = true
 				if !slices.ContainsFunc(out, func(o Row) bool { return o.Key == r.Key }) {
 					out = append(out, r)

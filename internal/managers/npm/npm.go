@@ -138,7 +138,7 @@ func (m *Manager) pkg(ctx context.Context, pre, root, name string, system bool) 
 // systemHint names the command that updates a root-owned package: dnf when rpm owns it.
 func systemHint(ctx context.Context, dir, pre, name string) string {
 	if out, err := sh.Run(ctx, "", nil, "rpm", "-qf", "--qf", "%{NAME}", dir); err == nil && out != "" {
-		return "owned by rpm: sudo dnf upgrade " + out
+		return "owned by rpm: sudo dnf upgrade " + out + " (or deckhand apply --system)"
 	}
 	return fmt.Sprintf("root-owned: sudo npm i -g --prefix %s %s@latest", pre, name)
 }

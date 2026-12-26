@@ -1,4 +1,4 @@
-// Package snap reports snaps; snapd refreshes them itself, so every row is info.
+// Package snap reports snaps, every row info, and builds the refresh command.
 package snap
 
 import (
@@ -12,7 +12,7 @@ import (
 	"github.com/Rethunk-Tech/deckhand/internal/sh"
 )
 
-// Manager is the report-only snap manager.
+// Manager is the snap manager.
 type Manager struct{ manager.Judge }
 
 // New returns the manager.
@@ -57,7 +57,7 @@ func Parse(list, refresh string) []manager.Pkg {
 		p := manager.Pkg{Name: f[0], Version: f[1], Flags: []string{"system"}, Meta: map[string]string{"info_latest": "1"}}
 		if v, ok := next[f[0]]; ok {
 			p.Meta["next"] = v
-			p.Note = "refresh available: " + v
+			p.Note = "refresh available: " + v + " (deckhand apply --system)"
 		}
 		pkgs = append(pkgs, p)
 	}
@@ -72,7 +72,31 @@ func (*Manager) Latest(_ context.Context, p manager.Pkg, _ string) (manager.Rele
 	return manager.Release{Decided: true, Target: p.Version, Overall: p.Version}, nil
 }
 
-// Update is never applied: snapd refreshes snaps itself.
+// Transaction is `sudo snap refresh`; a held pending snap makes it name the others, since snap
+// has no exclude flag.
+func (*Manager) Transaction(pending, held []string, all bool) ([]string, error) {
+	argv := []string{"sudo", "snap", "refresh"}
+	if !all || len(held) > 0 {
+		argv = append(argv, pending...)
+	}
+	return argv, nil
+}
+
+// InstalledVersion is the version and revision: a refresh can move the revision alone.
+func (*Manager) InstalledVersion(ctx context.Context, name string) (string, error) {
+	out, err := sh.Run(ctx, "", nil, "snap", "list", name)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		if f := strings.Fields(line); len(f) >= 3 && f[0] == name {
+			return f[1] + " (rev " + f[2] + ")", nil
+		}
+	}
+	return "", fmt.Errorf("snap list: no %s", name)
+}
+
+// Update is never applied row by row: Transaction refreshes.
 func (*Manager) Update(context.Context, manager.Pkg, string) (string, error) {
-	return "", errors.New("snap rows are report only: snapd refreshes them")
+	return "", errors.New("snap rows apply only in one transaction: deckhand apply --system")
 }

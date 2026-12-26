@@ -1,4 +1,4 @@
-// Package aur reports foreign pacman packages (AUR builds) against the AUR RPC; it never applies.
+// Package aur reports foreign pacman packages (AUR builds) against the AUR RPC and builds the helper command.
 package aur
 
 import (
@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -16,7 +17,7 @@ import (
 	"github.com/Rethunk-Tech/deckhand/internal/web"
 )
 
-// Manager is the report-only AUR manager.
+// Manager is the AUR manager.
 type Manager struct{ manager.Judge }
 
 // New returns the manager.
@@ -62,7 +63,7 @@ func (*Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 		pkgs[i].Meta["aur"] = v
 		if newer(ctx, pkgs[i].Version, v) {
 			pkgs[i].Meta["next"] = v
-			pkgs[i].Note = helper + " " + pkgs[i].Name
+			pkgs[i].Note = helper + " " + pkgs[i].Name + " (or deckhand apply --system)"
 		}
 	}
 	return pkgs, nil
@@ -120,13 +121,53 @@ func newer(ctx context.Context, have, want string) bool {
 	return err == nil && perr == nil && n < 0
 }
 
-func helper() string {
+func find() string {
 	for _, h := range []string{"paru", "yay"} {
 		if _, err := exec.LookPath(h); err == nil {
-			return h + " -S"
+			return h
 		}
 	}
+	return ""
+}
+
+func helper() string {
+	if h := find(); h != "" {
+		return h + " -S"
+	}
 	return "rebuild with makepkg -si:"
+}
+
+// euid is a var so tests can run as any user.
+var euid = os.Geteuid
+
+// Transaction runs the helper as the user (it calls sudo itself). -Sua and -S --aur never refresh
+// the sync databases, so neither can leave the repo packages partly upgraded.
+func (*Manager) Transaction(pending, held []string, all bool) ([]string, error) {
+	h := find()
+	switch {
+	case h == "":
+		return nil, errors.New("no AUR helper (paru or yay): rebuild with makepkg -si")
+	case euid() == 0:
+		return nil, errors.New("AUR builds never run as root")
+	}
+	argv := []string{h, "-Sua"}
+	if !all {
+		argv = []string{h, "-S", "--aur"}
+	}
+	if len(held) > 0 {
+		argv = append(argv, "--ignore="+strings.Join(held, ","))
+	}
+	if !all {
+		argv = append(argv, pending...)
+	}
+	return argv, nil
+}
+
+// InstalledVersion reads `pacman -Q`.
+func (*Manager) InstalledVersion(ctx context.Context, name string) (string, error) {
+	out, err := sh.Run(ctx, "", nil, "pacman", "-Q", name)
+	_, v, _ := strings.Cut(strings.TrimSpace(out), " ")
+	return v, err
 }
 
 // Latest reports the pending version found by Installed.
@@ -135,7 +176,7 @@ func (*Manager) Latest(_ context.Context, p manager.Pkg, _ string) (manager.Rele
 	return manager.Release{Decided: true, Outdated: p.Meta["next"] != "", Target: v, Overall: v}, nil
 }
 
-// Update is never applied: AUR builds run makepkg and sudo, so the command is printed.
+// Update is never applied row by row: Transaction upgrades.
 func (*Manager) Update(context.Context, manager.Pkg, string) (string, error) {
-	return "", errors.New("aur rows are report only: run the printed AUR helper line")
+	return "", errors.New("aur rows apply only in one transaction: deckhand apply --system")
 }

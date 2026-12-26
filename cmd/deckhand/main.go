@@ -20,6 +20,7 @@ import (
 	"github.com/Rethunk-Tech/deckhand/internal/hold"
 	"github.com/Rethunk-Tech/deckhand/internal/install"
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
+	"github.com/Rethunk-Tech/deckhand/internal/managers/dnf"
 	"github.com/Rethunk-Tech/deckhand/internal/managers/uv"
 	"github.com/Rethunk-Tech/deckhand/internal/registry"
 	"github.com/Rethunk-Tech/deckhand/internal/report"
@@ -41,10 +42,10 @@ type usageError struct{ msg string }
 func (e usageError) Error() string { return e.msg }
 
 // usageTop is printed for --help, -h and `help` alone.
-const usageTop = `usage: deckhand [--json] [--all] [--managers] [--timings] [[MANAGER:]TOOL...]
+const usageTop = `usage: deckhand [--json] [--all] [--managers] [--timings] [--system] [[MANAGER:]TOOL...]
        deckhand hold [[MANAGER:]TOOL VERSION|--skip] [--until DATE] [--reason TEXT]
        deckhand hold --rm [MANAGER:]TOOL
-       deckhand apply [--major] [--dry-run] [[MANAGER:]TOOL...]
+       deckhand apply [--major] [--system] [--dry-run] [[MANAGER:]TOOL...]
        deckhand install [--dry-run]
        deckhand --version | --help | -h | help
 
@@ -52,6 +53,7 @@ With no verb, deckhand reports which tools have a newer release (read-only). Fil
 TOOL, or MANAGER:TOOL for one manager's row.
   --json      machine-readable report (actionable, major, info, current, managers, degraded)
   --all       also the current rows and the quiet info rows
+  --system    only system package managers: dnf, AUR, snap, lpf and system flatpaks
   --managers  which managers were detected, and which were skipped
   --timings   where the run spent its time, on stderr
 
@@ -78,13 +80,16 @@ Exit codes: 0 saved, removed or listed; 2 usage (unknown manager, VERSION that i
 no hold to remove); 3 runtime error.
 `
 
-const usageApply = `usage: deckhand apply [--major] [--dry-run] [[MANAGER:]TOOL...]
+const usageApply = `usage: deckhand apply [--major] [--system] [--dry-run] [[MANAGER:]TOOL...]
 
 Updates the actionable rows one at a time under the apply lock, re-reading each version after its
 update. With no TOOL named it first runs brew update, and ends with brew cleanup, flatpak uninstall
 --unused, uv cache prune and npm cache verify.
 An lpf row run from a terminal with DISPLAY opens lpf's licence and password dialogs.
   --major    also apply major-version updates
+  --system   also upgrade system packages, first: one sudo dnf upgrade, the AUR helper (paru or yay),
+             sudo snap refresh, then sudo for a refused system flatpak. Needs a terminal on stdin,
+             else prints the command. A held package (version or --skip) is left out.
   --dry-run  list the steps and run none; takes no lock
 
 Exit codes: 0 all done; 1 a failure, or a named row was not applied (dry run: something would
@@ -171,7 +176,7 @@ func failure(err error) (int, error) {
 }
 
 func runReport(ctx context.Context, args []string, stdout io.Writer) (int, error) {
-	var asJSON, all, listManagers, timed bool
+	var asJSON, all, listManagers, timed, system bool
 	var filters []string
 	for _, a := range args {
 		switch {
@@ -183,13 +188,20 @@ func runReport(ctx context.Context, args []string, stdout io.Writer) (int, error
 			listManagers = true
 		case a == "--timings":
 			timed = true
+		case a == "--system":
+			system = true
 		case strings.HasPrefix(a, "-"):
 			return exitUsage, usageError{"unknown flag " + a}
 		default:
 			filters = append(filters, a)
 		}
 	}
-	detected, skipped := registry.Split(registry.All())
+	ms := registry.All()
+	if system {
+		ms = registry.System(ms)
+		aliasDNF(ms)
+	}
+	detected, skipped := registry.Split(ms)
 	if listManagers {
 		for _, m := range detected {
 			fmt.Fprintf(stdout, "detected %s\n", m.ID())
@@ -221,6 +233,9 @@ func runReport(ctx context.Context, args []string, stdout io.Writer) (int, error
 	case err != nil:
 		return exitError, err
 	}
+	if system {
+		dropUserFlatpaks(&rep)
+	}
 	if asJSON {
 		err = report.WriteJSON(stdout, rep)
 	} else {
@@ -230,6 +245,39 @@ func runReport(ctx context.Context, args []string, stdout io.Writer) (int, error
 		return exitError, err
 	}
 	return rep.ExitCode(), nil
+}
+
+func aliasDNF(ms []manager.Manager) {
+	for _, m := range ms {
+		if d, ok := m.(*dnf.Manager); ok {
+			d.Alias = true
+		}
+	}
+}
+
+func dropUserFlatpaks(rep *report.Report) {
+	for _, rows := range []*[]report.Row{&rep.Actionable, &rep.Major, &rep.Info, &rep.Current} {
+		*rows = slices.DeleteFunc(*rows, func(r report.Row) bool { return r.Manager == "flatpak" && !strings.HasPrefix(r.Tool, "system/") })
+	}
+}
+
+// runSystem plans the system transactions and, unless dry, runs them. failed counts named rows not
+// applied and, after a run, what it did not apply.
+func runSystem(ctx context.Context, w io.Writer, byID map[string]manager.Manager, rep *report.Report, o apply.Options, ro report.Options, dry bool, host apply.Host) (txns []apply.Txn, failed int) {
+	txns, failed = apply.PlanSystem(w, byID, rep, o)
+	if dry || len(txns) == 0 {
+		return txns, failed
+	}
+	n, ranDNF := apply.RunSystem(ctx, w, byID, txns, host)
+	failed += n
+	// A dnf upgrade can bring new lpf recipes: rebuild their targets in this run.
+	if ranDNF && byID["lpf"] != nil {
+		if err := apply.Reread(ctx, rep, byID["lpf"], ro); err != nil {
+			fmt.Fprintf(w, "FAIL lpf check: %v\n", err)
+			failed++
+		}
+	}
+	return txns, failed
 }
 
 // runHold implements `hold` (list), `hold [MANAGER:]TOOL VERSION|--skip [--until DATE]
@@ -432,15 +480,17 @@ func skipOnlyIn(rep report.Report) string {
 	return ""
 }
 
-// runApply implements `apply [--major] [--dry-run] [[MANAGER:]TOOL...]`.
+// runApply implements `apply [--major] [--system] [--dry-run] [[MANAGER:]TOOL...]`.
 func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error) {
 	var o apply.Options
 	var filters []string
-	var dry bool
+	var dry, system bool
 	for _, a := range args {
 		switch {
 		case a == "--dry-run":
 			dry = true
+		case a == "--system":
+			system = true
 		case a == "--major":
 			o.Major = true
 		case strings.HasPrefix(a, "-"):
@@ -471,6 +521,9 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	}
 	o.Holds = holds
 	detected, _ := registry.Split(registry.All())
+	if system {
+		aliasDNF(detected)
+	}
 	if !dry {
 		if err := apply.Prepare(ctx, detected); err != nil {
 			return exitError, err
@@ -482,7 +535,8 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	if !dry {
 		stale = apply.Refresh(ctx, stdout, detected, o)
 	}
-	rep, err := report.Collect(ctx, report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters, Major: o.Major})
+	opts := report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters, Major: o.Major}
+	rep, err := report.Collect(ctx, opts)
 	switch {
 	case errors.Is(err, report.ErrNoTool), errors.Is(err, report.ErrNoManager):
 		return exitUsage, err
@@ -493,7 +547,17 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	for _, m := range detected {
 		byID[m.ID()] = m
 	}
+	host := apply.NewHost()
+	var txns []apply.Txn
+	var failed int
+	if system {
+		txns, failed = runSystem(ctx, stdout, byID, &rep, o, opts, dry, host)
+	}
 	plan := apply.Select(rep, o)
+	var flatpaks []apply.Item
+	if system {
+		flatpaks = apply.TakeSystemFlatpaks(&plan)
+	}
 	for _, r := range plan.NeedMajor {
 		fmt.Fprintf(stdout, "needs --major: %s %s -> %s\n", r.Key, r.Installed, r.MajorTarget)
 	}
@@ -502,13 +566,15 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	}
 	unchecked := apply.Unchecked(stdout, rep, o)
 	if dry {
+		apply.PreviewSystem(stdout, txns, flatpaks)
 		apply.Preview(stdout, detected, plan, o)
-		if len(plan.Todo) > 0 || len(plan.Refused) > 0 || unchecked > 0 {
+		if len(txns)+len(flatpaks)+failed+len(plan.Todo)+len(plan.Refused) > 0 || unchecked > 0 {
 			return exitFailed, nil
 		}
 		return exitOK, nil
 	}
-	failed := stale + unchecked + apply.Run(ctx, stdout, byID, rep, plan, o)
+	failed += stale + unchecked + apply.Run(ctx, stdout, byID, rep, plan, o)
+	failed += apply.RunSystemFlatpaks(ctx, stdout, byID["flatpak"], flatpaks, host)
 	failed += apply.Finish(ctx, stdout, detected, rep, o)
 	tally.Summary()
 	if failed > 0 || len(plan.Refused) > 0 {

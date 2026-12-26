@@ -25,7 +25,8 @@ A worked example and the contracts: [HUMANS.md](HUMANS.md).
 
 ## Features
 
-- One report across the Go, local-clone, cargo, rustup, uv, bun (packages and runtime), npm, brew, Flatpak, snap, AppImage, dotnet, Android SDK, dnf, lpf (Fedora locally built packages), AUR (report only) and Go toolchain managers, self and unowned PATH binaries, as text or `--json`; `--timings` prints where the run spent its time to stderr.
+- One report across the Go, local-clone, cargo, rustup, uv, bun (packages and runtime), npm, brew, Flatpak, snap, AppImage, dotnet, Android SDK, dnf, lpf (Fedora locally built packages), AUR and Go toolchain managers, self and unowned PATH binaries, as text or `--json`; `--timings` prints where the run spent its time to stderr.
+- `apply --system` also upgrades dnf, AUR (through paru or yay), snap and system Flatpak packages from a terminal; `--system` alone reports only those.
 - `deckhand apply [--major] [--dry-run] [[MANAGER:]TOOL...]` updates the actionable rows, one by one, under a lock, and re-reads each version. With no tool named it first runs `brew update`, and ends with `brew cleanup` (which also autoremoves unused dependencies), `flatpak uninstall --unused`, `uv cache prune` and `npm cache verify`. Held formulae are pinned around the brew cleanup; Flatpak holds cover updates only. `--dry-run` lists the steps without running them.
 - Exit codes: 0 nothing actionable, 1 an update is available, 2 usage error or no manager answered, 3 runtime error.
 - `deckhand --help` (also `-h` or `help`) prints the usage; `deckhand hold|apply|install --help` prints that verb's usage. Both exit 0 without doing anything.

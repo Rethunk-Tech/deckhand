@@ -76,6 +76,10 @@ func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
 
 var headRE = regexp.MustCompile(`^(\S+) v(\S+)(?: \[required:\s*(.*)\])?$`)
 
+// githubRE matches a whole GitHub repository, at no ref or at a version tag. A branch, a commit or a
+// subdirectory has no release to follow.
+var githubRE = regexp.MustCompile(`^git\+https://github\.com/([^/@#\s]+/[^/@#\s]+?)(?:\.git)?(?:@(v?\d+(?:\.\d+)+))?$`)
+
 // Parse reads the list: "name vX [required: SPEC]" then "- bin" lines.
 func (m *Manager) Parse(out string) []manager.Pkg {
 	recorded := m.recorded()
@@ -105,7 +109,15 @@ func (m *Manager) Parse(out string) []manager.Pkg {
 		own = true
 		p := manager.Pkg{Name: mm[1], Version: mm[2], Paths: map[string]string{}, Meta: map[string]string{"spec": mm[3]}}
 		p.Meta["ghost_fix"] = "uv tool install --force " + p.Name
+		gh := githubRE.FindStringSubmatch(mm[3])
+		if gh != nil {
+			p.Meta["github"] = gh[1]
+		}
 		switch {
+		case gh != nil && gh[2] != "" && recorded[p.Name] != mm[3]:
+			p.Flags = append(p.Flags, "pinned")
+			p.Note = fmt.Sprintf("tag %s not written by deckhand; reinstall: uv tool install --force git+https://github.com/%s", gh[2], gh[1])
+		case gh != nil:
 		case strings.Contains(mm[3], "git+"):
 			p.Flags = append(p.Flags, "untracked")
 			p.Note = "installed from " + mm[3]
@@ -232,6 +244,20 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (ma
 	if minor := p.Meta["python"]; minor != "" {
 		return m.pythonLatest(ctx, minor, p.Version, ceiling)
 	}
+	if repo := p.Meta["github"]; repo != "" {
+		tags, err := m.githubTags(ctx, repo)
+		if err != nil {
+			return manager.Release{}, err
+		}
+		if len(tags) == 0 {
+			return manager.Release{Flags: []string{"untracked"}, Note: repo + " has no releases"}, nil
+		}
+		vs := make([]string, 0, len(tags))
+		for _, t := range tags {
+			vs = append(vs, strings.TrimPrefix(t, "v"))
+		}
+		return manager.Pick(m, vs, ceiling), nil
+	}
 	keepPre := false
 	if v, ok := parse(p.Version); ok {
 		keepPre = v.prerelease()
@@ -255,6 +281,30 @@ func (m *Manager) Latest(ctx context.Context, p manager.Pkg, ceiling string) (ma
 		return manager.Release{}, err
 	}
 	return manager.Pick(m, vs, ceiling), nil
+}
+
+var apiBase = "https://api.github.com"
+
+// githubTags lists the version tags of a repository's stable releases.
+func (m *Manager) githubTags(ctx context.Context, repo string) ([]string, error) {
+	return m.cache.Get("github:"+repo, func() ([]string, error) {
+		var rels []struct {
+			Tag        string `json:"tag_name"`
+			Draft      bool   `json:"draft"`
+			Prerelease bool   `json:"prerelease"`
+		}
+		url := apiBase + "/repos/" + repo + "/releases?per_page=100"
+		if err := web.JSONAuth(ctx, url, "", web.GitHubAuth(ctx), &rels); err != nil {
+			return nil, err
+		}
+		var out []string
+		for _, r := range rels {
+			if _, ok := parse(strings.TrimPrefix(r.Tag, "v")); ok && !r.Draft && !r.Prerelease {
+				out = append(out, r.Tag)
+			}
+		}
+		return out, nil
+	})
 }
 
 func allYanked(files []struct {
@@ -305,7 +355,10 @@ func (m *Manager) UpdateArgs(p manager.Pkg, target, overall string) ([]string, e
 			r = maps.Clone(r)
 			delete(r, "specifier")
 			if r["git"] != nil {
-				return nil, fmt.Errorf("%s is installed from git", p.Name)
+				if p.Meta["tag"] == "" {
+					return nil, fmt.Errorf("%s is installed from git", p.Name)
+				}
+				r["git"] = "https://github.com/" + p.Meta["github"] + "?tag=" + p.Meta["tag"]
 			}
 			if name, err = manager.UVRequirement(r); err != nil {
 				return nil, err
@@ -319,7 +372,7 @@ func (m *Manager) UpdateArgs(p manager.Pkg, target, overall string) ([]string, e
 		args = append(args, "--with", w)
 	}
 	switch {
-	case target == overall && p.Meta["hold_max"] == "":
+	case p.Meta["tag"] != "" || (target == overall && p.Meta["hold_max"] == ""):
 		args = append(args, name)
 	case p.Meta["hold_max"] != "":
 		args = append(args, name+"=="+target)
@@ -341,6 +394,17 @@ func (m *Manager) Update(ctx context.Context, p manager.Pkg, target string) (str
 	rel, err := m.Latest(ctx, p, "")
 	if err != nil {
 		return "", err
+	}
+	if repo := p.Meta["github"]; repo != "" {
+		tags, err := m.githubTags(ctx, repo)
+		if err != nil {
+			return "", err
+		}
+		i := slices.IndexFunc(tags, func(t string) bool { return strings.TrimPrefix(t, "v") == target })
+		if i < 0 {
+			return "", fmt.Errorf("%s has no release %q", repo, target)
+		}
+		p.Meta["tag"] = tags[i]
 	}
 	args, err := m.UpdateArgs(p, target, rel.Overall)
 	if err != nil {

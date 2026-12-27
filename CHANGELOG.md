@@ -6,6 +6,8 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
 ### Added
 
 - `--system`: `deckhand --system` reports only system package rows, and `deckhand apply --system` also upgrades dnf, AUR (paru or yay), snap and system Flatpak packages from a terminal, leaving held ones out.

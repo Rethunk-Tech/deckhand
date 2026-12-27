@@ -24,6 +24,9 @@ echo "bash.x86_64 9.0-1 updates"; echo "kernel.x86_64 7.0-1 updates"; exit 100`,
 		}
 	}
 	t.Setenv("PATH", dir)
+	// The operator's SDK would make apply fetch the live Android repository.
+	t.Setenv("ANDROID_HOME", "")
+	t.Setenv("ANDROID_SDK_ROOT", "")
 	var out, errb bytes.Buffer
 	cli := func(want int, args ...string) string {
 		t.Helper()

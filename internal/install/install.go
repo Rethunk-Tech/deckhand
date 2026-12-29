@@ -244,7 +244,7 @@ func look(ctx context.Context, o Options, name string, t tools.Install, dirs []s
 		}
 		return state{path: p, onPath: true}
 	}
-	path, onPath := find(cmp.Or(t.Bin, name), dirs)
+	path, onPath := find(name, dirs)
 	for i := 0; path == "" && i < len(t.Also); i++ {
 		path, onPath = find(t.Also[i], dirs)
 	}

@@ -40,10 +40,8 @@ func Builtins() map[string]Install {
 			// Grok Build answers to this name too, and is not the Cursor CLI.
 			Impostor: "grok", Keep: []Link{{"grok", grokDir}},
 		},
-		"agy": {Script: "https://antigravity.google/cli/install.sh", Needs: []string{"bash", "curl", "tar"}},
-		// The maker's command is agy. A command called antigravity is Google's desktop editor.
-		"antigravity": {Script: "https://antigravity.google/cli/install.sh", Needs: []string{"bash", "curl", "tar"}, Bin: "agy"},
-		"codex":       {Script: "https://chatgpt.com/codex/install.sh", Needs: []string{"curl", "tar"}, Env: []string{"CODEX_NON_INTERACTIVE=1"}},
+		"agy":   {Script: "https://antigravity.google/cli/install.sh", Needs: []string{"bash", "curl", "tar"}},
+		"codex": {Script: "https://chatgpt.com/codex/install.sh", Needs: []string{"curl", "tar"}, Env: []string{"CODEX_NON_INTERACTIVE=1"}},
 		"grok": {
 			Script: "https://x.ai/cli/unified/install.sh", Needs: []string{"bash", "curl"},
 			// Debian's grok is an unrelated pattern matcher, unreleased since this version line.

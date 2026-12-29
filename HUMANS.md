@@ -42,18 +42,17 @@ installed.
 
 ### Built-in entries
 
-`deckhand install claude cursor-agent antigravity` needs no config; `deckhand install --list` shows every
+`deckhand install claude cursor-agent agy` needs no config; `deckhand install --list` shows every
 entry. Your own `[install.NAME]` table wins over a built-in, and with no name only your tables are
 installed.
 
-A `script` entry (claude, cursor-agent, agy, antigravity, codex, grok, brew, uv, bun) runs **the maker's own
+A `script` entry (claude, cursor-agent, agy, codex, grok, brew, uv, bun) runs **the maker's own
 code, fetched at the time and not pinned**: deckhand checks only that it came over https. It is saved
 whole to a private folder under `~/.cache/deckhand`, run as you with no terminal for at most 15
 minutes, and counts as installed only if the binary then prints a version. What it verifies of its
 own download is up to the maker. It may edit your shell startup files. deckhand never runs sudo.
 
-- `antigravity` is Google's Antigravity CLI, whose command is `agy`; `agy` names the same install.
-  `codex`, `grok` and `antigravity` are in no set: each installs only when named.
+- `agy` is Google's Antigravity CLI. It, `codex` and `grok` are in no set.
 - `grok` is xAI's unified installer (Debian's unrelated `grok` package does not count as it), which also takes the names `agent` and, when free,
   `cursor-agent`. deckhand puts the Cursor CLI's `agent` and `cursor-agent` links back, and does not
   count a `cursor-agent` that is Grok's as the Cursor CLI; `deckhand install cursor-agent` installs it.

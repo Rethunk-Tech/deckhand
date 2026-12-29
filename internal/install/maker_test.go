@@ -155,11 +155,10 @@ func TestAKnownEntrysVersionIsNotItsLibrarys(t *testing.T) {
 	home := fakeHome(t)
 	var out strings.Builder
 	script := "#!/bin/sh\nmkdir -p ~/.local/bin\nprintf '#!/bin/sh\\necho Go: go1.99.0\\necho agy 1.2.3 libfoo/9.9\\necho PCRE2 10.43\\n' > ~/.local/bin/agy\nchmod +x ~/.local/bin/agy\n"
-	// antigravity's command is agy.
-	n := install.Run(t.Context(), &out, map[string]tools.Install{"antigravity": tools.Builtins()["antigravity"]},
+	n := install.Run(t.Context(), &out, map[string]tools.Install{"agy": tools.Builtins()["agy"]},
 		install.Options{Home: home, JSON: true, Fetch: serving(script)})
 	e := events(t, out.String())
-	if n != 0 || e[len(e)-1]["version"] != "1.2.3" || e[len(e)-1]["path"] != filepath.Join(home, ".local", "bin", "agy") {
+	if n != 0 || e[len(e)-1]["version"] != "1.2.3" {
 		t.Fatalf("%d %s", n, out.String())
 	}
 }

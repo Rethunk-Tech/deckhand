@@ -36,4 +36,6 @@ run = '[ -n "$CI" ] || gitleaks git --redact --no-banner --log-level warn'
 # The race detector is what keeps a manager goroutine from sharing state unnoticed; a
 # definition that says so is also what `gate doctor` and canon look for.
 [gates.test]
+# A cold race build beside another repo's gate outlasts the default.
+timeout = "4m"
 run = "go test -race ./..."

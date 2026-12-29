@@ -41,5 +41,9 @@ func Lock(path string) (release func(), err error) {
 		_ = f.Close()
 		return nil, fmt.Errorf("record pid in %s: %w", path, err)
 	}
-	return func() { _ = f.Close() }, nil
+	return func() {
+		// Closing alone leaves the lock with any program that is just being started.
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}, nil
 }

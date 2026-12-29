@@ -4,7 +4,9 @@
 # cache and golangci-lint's cache key on the directory; the lock serializes commits that run at once.
 set -eu
 files=$(git diff --cached --name-only --diff-filter=ACMR)
-if printf '%s\n' "$files" | grep -qxE 'go\.(mod|sum)'; then
+# A deleted file can break any package that imports it.
+if printf '%s\n' "$files" | grep -qxE 'go\.(mod|sum)' ||
+  git diff --cached --name-only --diff-filter=D | grep -q '\.go$'; then
   pkgs='./...'
 else
   pkgs=$(printf '%s\n' "$files" | grep '\.go$' | sed 's|^[^/]*\.go$|.|; s|/[^/]*\.go$||; s|^|./|' | sort -u)
@@ -21,4 +23,4 @@ mkdir "$snap"
 git checkout-index -a --prefix="$snap/"
 cd "$snap"
 go vet $pkgs
-golangci-lint run $pkgs
+go tool -modfile=tools.mod golangci-lint run $pkgs

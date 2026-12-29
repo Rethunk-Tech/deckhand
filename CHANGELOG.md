@@ -6,6 +6,8 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-29
+
 ### Fixed
 
 - Debian's unrelated `grok` package no longer counts as xAI's Grok CLI.

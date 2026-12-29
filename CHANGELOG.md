@@ -6,6 +6,8 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-29
+
 ### Fixed
 
 - An `apply` started right after another ended is no longer refused as still running.

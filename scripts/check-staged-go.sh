@@ -22,5 +22,5 @@ rm -rf --one-file-system -- "$snap"
 mkdir "$snap"
 git checkout-index -a --prefix="$snap/"
 cd "$snap"
-go vet $pkgs
-go tool golangci-lint run --allow-parallel-runners $pkgs
+printf '%s\n' "$pkgs" | xargs go vet
+printf '%s\n' "$pkgs" | xargs go tool golangci-lint run --allow-parallel-runners

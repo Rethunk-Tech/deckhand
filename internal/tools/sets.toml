@@ -21,9 +21,18 @@ bosun = [
   "bun", "shfmt", "go", "uv", "gate", "rgit", "repo-ops", "deckhand", "claude", "cursor-agent",
 ]
 sessions = [
-  "brew", "go", "uv", "rg", "fd", "shellcheck", "node", "magick", "rustup", "ast-grep", "yq", "tokei", "difft", "actionlint",
-  "gitleaks", "typos", "osv-scanner", "watchexec", "buf", "zizmor", "check-jsonschema", "govulncheck",
+  "brew", "go", "uv", "rg", "fd", "shellcheck", "node", "magick", "rustup", "ast-grep", "yq", "tokei", "actionlint",
+  "gitleaks", "osv-scanner", "check-jsonschema", "govulncheck",
+  "bc", "file", "xxd", "patch", "perl", "ssh", "scp", "strings", "python",
 ]
+# Opt-in, each for one kind of project. A package that brings a service (docker) is only listed: it
+# needs root to install and to run.
+documents = ["pdftoppm", "pandoc", "weasyprint"]
+database = ["psql", "sqlite3", "supabase"]
+containers = ["docker", "podman", "skopeo", "apko"]
+cloud = ["kubectl", "doctl"]
+dotnet = ["dotnet"]
+vm = ["qemu-system-x86_64", "qemu-img", "swtpm", "tpm2_getcap", "cloud-hypervisor", "virt-cat", "cloud-localds"]
 # Comfort tools for a person's own terminal; never part of the other sets. Installing it also writes
 # the shell setup that loads them (internal/install/shell).
 terminal = ["starship", "atuin", "fzf", "zoxide", "eza", "bat", "delta", "oh-my-bash", "ble.sh"]
@@ -170,29 +179,14 @@ sources = [{ dnf = "yq" }, { go = "github.com/mikefarah/yq/v4" }]
 [install.tokei]
 sources = [{ dnf = "tokei", apt = "tokei" }, { brew = "tokei" }]
 
-[install.difft]
-sources = [{ dnf = "difftastic" }, { brew = "difftastic" }]
-
 [install.actionlint]
 go = "github.com/rhysd/actionlint/cmd/actionlint"
 
 [install.gitleaks]
 sources = [{ dnf = "gitleaks", apt = "gitleaks" }, { brew = "gitleaks" }]
 
-[install.typos]
-sources = [{ brew = "typos-cli" }]
-
 [install.osv-scanner]
 go = "github.com/google/osv-scanner/v2/cmd/osv-scanner"
-
-[install.watchexec]
-sources = [{ brew = "watchexec" }]
-
-[install.buf]
-sources = [{ brew = "buf" }]
-
-[install.zizmor]
-uv = "zizmor"
 
 [install.check-jsonschema]
 uv = "check-jsonschema"
@@ -212,3 +206,98 @@ sources = [{ dnf = "bat", apt = "bat" }, { brew = "bat" }]
 
 [install.delta]
 sources = [{ dnf = "git-delta", apt = "git-delta" }, { brew = "git-delta" }]
+
+[install.bc]
+dnf = "bc"
+apt = "bc"
+
+[install.file]
+dnf = "file"
+apt = "file"
+
+[install.xxd]
+dnf = "xxd"
+apt = "xxd"
+
+[install.patch]
+sources = [{ dnf = "patch", apt = "patch" }, { brew = "gpatch" }]
+
+[install.perl]
+sources = [{ dnf = "perl", apt = "perl" }, { brew = "perl" }]
+
+[install.ssh]
+sources = [{ dnf = "openssh-clients", apt = "openssh-client" }, { brew = "openssh" }]
+
+[install.scp]
+sources = [{ dnf = "openssh-clients", apt = "openssh-client" }, { brew = "openssh" }]
+
+[install.strings]
+dnf = "binutils"
+apt = "binutils"
+
+[install.python]
+dnf = "python-unversioned-command"
+apt = "python-is-python3"
+
+[install.pdftoppm]
+sources = [{ dnf = "poppler-utils", apt = "poppler-utils" }, { brew = "poppler" }]
+
+[install.pandoc]
+sources = [{ dnf = "pandoc-cli", apt = "pandoc" }, { brew = "pandoc" }]
+
+[install.weasyprint]
+sources = [{ dnf = "weasyprint", apt = "weasyprint" }, { brew = "weasyprint" }]
+
+[install.psql]
+dnf = "postgresql"
+apt = "postgresql-client"
+
+[install.sqlite3]
+dnf = "sqlite"
+apt = "sqlite3"
+
+[install.supabase]
+sources = [{ brew = "supabase" }]
+
+[install.docker]
+dnf = "moby-engine"
+apt = "docker.io"
+
+[install.podman]
+sources = [{ dnf = "podman", apt = "podman" }, { brew = "podman" }]
+
+[install.skopeo]
+sources = [{ dnf = "skopeo", apt = "skopeo" }, { brew = "skopeo" }]
+
+[install.apko]
+sources = [{ brew = "apko" }]
+
+[install.kubectl]
+sources = [{ apt = "kubectl" }, { brew = "kubernetes-cli" }]
+
+[install.doctl]
+sources = [{ dnf = "doctl" }, { brew = "doctl" }]
+
+[install.dotnet]
+sources = [{ dnf = "dotnet-sdk-11.0" }, { brew = "dotnet" }]
+
+[install.qemu-system-x86_64]
+sources = [{ dnf = "qemu-system-x86-core", apt = "qemu-system-x86" }, { brew = "qemu" }]
+
+[install.qemu-img]
+sources = [{ dnf = "qemu-img", apt = "qemu-utils" }, { brew = "qemu" }]
+
+[install.swtpm]
+sources = [{ dnf = "swtpm", apt = "swtpm" }, { brew = "swtpm" }]
+
+[install.tpm2_getcap]
+dnf = "tpm2-tools"
+apt = "tpm2-tools"
+
+[install.virt-cat]
+dnf = "guestfs-tools"
+apt = "guestfs-tools"
+
+[install.cloud-localds]
+dnf = "cloud-utils-cloud-localds"
+apt = "cloud-image-utils"

@@ -118,9 +118,11 @@ func TestSetsLoadAndTerminalToolsStayInTheirOwnSet(t *testing.T) {
 	if err != nil || all["rg"].DNF != "ripgrep" || len(sets["bosun"]) == 0 || len(sets["sessions"]) == 0 || len(sets["terminal"]) == 0 {
 		t.Fatalf("%v %v", sets, err)
 	}
-	for _, n := range sets["terminal"] {
-		if slices.Contains(sets["bosun"], n) || slices.Contains(sets["sessions"], n) {
-			t.Errorf("%s is a terminal comfort tool", n)
+	for set, names := range sets {
+		for _, n := range names {
+			if n == "rtk" || set != "terminal" && slices.Contains(sets["terminal"], n) {
+				t.Errorf("set %s holds %s", set, n)
+			}
 		}
 	}
 }

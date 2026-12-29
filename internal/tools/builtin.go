@@ -60,7 +60,9 @@ func Builtins() map[string]Install {
 		"deckhand": {Go: "github.com/Rethunk-Tech/deckhand/cmd/deckhand"},
 		"gate":     {Go: "github.com/Rethunk-Tech/rethunk-gate-cli/cmd/gate"},
 		"rgit":     {Release: rgit()},
-		"repo-ops": {UV: "git+https://github.com/Rethunk-Tech/repo-ops", Needs: []string{"git"}},
+		// No distribution or Homebrew packages it.
+		"cloud-hypervisor": {Release: cloudHypervisor()},
+		"repo-ops":         {UV: "git+https://github.com/Rethunk-Tech/repo-ops", Needs: []string{"git"}},
 	}
 }
 
@@ -71,6 +73,14 @@ func rgit() *Release {
 		sum = "f262812f07ff2ca609c8da846d81d01042d330dd099321e05764984d948b1dd5"
 	}
 	return &Release{Repo: "Rethunk-Tech/rethunk-git-cli", Version: "4.2.0", Asset: "rgit-v4.2.0-linux-" + runtime.GOARCH, SHA256: sum}
+}
+
+func cloudHypervisor() *Release {
+	asset, sum := "cloud-hypervisor-static", "ce7133bf535ed5a4e2a63ea1f26025445a5b1241f73ddfb81ff2fbcb2e803a59"
+	if runtime.GOARCH == "arm64" {
+		asset, sum = asset+"-aarch64", "446de7552dacc83bc86d1137e7ffa7c2d204cdda4850eac4f2d2666d63c0f697"
+	}
+	return &Release{Repo: "cloud-hypervisor/cloud-hypervisor", Version: "55.0", Asset: asset, SHA256: sum}
 }
 
 // rustArch is this machine's name in a Rust target.

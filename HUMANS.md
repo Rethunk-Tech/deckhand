@@ -77,6 +77,7 @@ comes from. A second run finishes what waited on a root package.
 | --- | --- |
 | `bosun` | What bosun needs to run and deploy |
 | `sessions` | What agent sessions expect, Homebrew included: a large download |
+| `documents`, `database`, `containers`, `cloud`, `dotnet`, `vm` | Opt-in, one kind of project each |
 | `terminal` | Comfort tools for your own terminal, and the shell setup that loads them |
 
 ### Shell setup

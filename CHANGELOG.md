@@ -6,6 +6,8 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-29
+
 ### Changed
 
 - Sets take jq, gh, rg, node, shellcheck, yq, tokei, gitleaks, fzf, zoxide, atuin, eza, bat, delta, pandoc, weasyprint, skopeo, kubectl and doctl from Homebrew instead of `dnf`, `apt` or (for yq) `go install`, and install Homebrew where they need it. A tool already present is left alone.

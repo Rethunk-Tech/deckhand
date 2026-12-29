@@ -23,4 +23,4 @@ mkdir "$snap"
 git checkout-index -a --prefix="$snap/"
 cd "$snap"
 go vet $pkgs
-go tool -modfile=tools.mod golangci-lint run $pkgs
+go tool golangci-lint run --allow-parallel-runners $pkgs

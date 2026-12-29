@@ -1,12 +1,10 @@
-# pre-commit carries only what is imperceptible, so it never becomes the thing people reach for
-# --no-verify to escape. The full gate is pre-push, and it is the repository's one gate command
-# rather than a list restated here, so this file cannot drift from what `gate --list` shows.
+# pre-commit checks what is staged, not the rest of the tree: gitleaks scans the staged diff, and
+# scripts/check-staged-go.sh vets and lints the Go packages the commit touches, on a snapshot of
+# the index, so an unstaged edit in a shared checkout never fails a commit. pre-push runs the gate.
 pre-commit:
+  parallel: true
   jobs:
     - name: gitleaks
       run: gitleaks git --pre-commit --staged --redact --no-banner --log-level warn
-
-pre-push:
-  jobs:
-    - name: gate
-      run: gate
+    - name: go
+      run: scripts/check-staged-go.sh

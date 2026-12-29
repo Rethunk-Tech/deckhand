@@ -225,7 +225,7 @@ func commands(dnf, apt []string) map[string]string {
 		c["dnf"] = "sudo dnf install -y " + strings.Join(dnf, " ")
 	}
 	if len(apt) > 0 {
-		c["apt"] = "sudo apt-get install -y " + strings.Join(apt, " ")
+		c["apt"] = "sudo apt-get update && sudo apt-get install -y " + strings.Join(apt, " ")
 	}
 	return c
 }

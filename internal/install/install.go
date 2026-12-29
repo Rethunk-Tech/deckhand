@@ -220,14 +220,18 @@ func look(ctx context.Context, o Options, name string, t tools.Install, dirs []s
 		return state{checked: true, note: path + " is " + t.Impostor + "'s, not " + name}
 	}
 	if err == nil {
-		s.version = firstVersion(out)
+		s.version = firstVersion(name, out)
 	}
 	return s
 }
 
-// firstVersion is the first version in out: what follows it is a library's or a compiler's.
-func firstVersion(out string) string {
+// firstVersion is the first version in out: what follows it is a library's, and a Go toolchain's
+// is only Go's own.
+func firstVersion(name, out string) string {
 	for word := range strings.FieldsSeq(out) {
+		if name != "go" && strings.HasPrefix(strings.TrimLeft(word, "("), "go1.") {
+			continue
+		}
 		if v := manager.CLIVersion(word); v != "" {
 			return v
 		}

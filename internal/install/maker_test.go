@@ -134,7 +134,7 @@ func TestSystemPackagesAreOneListAndSourcesFallBack(t *testing.T) {
 func TestAKnownEntrysVersionIsNotItsLibrarys(t *testing.T) {
 	home := fakeHome(t)
 	var out strings.Builder
-	script := "#!/bin/sh\nmkdir -p ~/.local/bin\nprintf '#!/bin/sh\\necho agy 1.2.3 libfoo/9.9\\necho PCRE2 10.43\\n' > ~/.local/bin/agy\nchmod +x ~/.local/bin/agy\n"
+	script := "#!/bin/sh\nmkdir -p ~/.local/bin\nprintf '#!/bin/sh\\necho Go: go1.99.0\\necho agy 1.2.3 libfoo/9.9\\necho PCRE2 10.43\\n' > ~/.local/bin/agy\nchmod +x ~/.local/bin/agy\n"
 	n := install.Run(t.Context(), &out, map[string]tools.Install{"agy": tools.Builtins()["agy"]},
 		install.Options{Home: home, JSON: true, Fetch: serving(script)})
 	e := events(t, out.String())

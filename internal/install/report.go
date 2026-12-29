@@ -35,6 +35,8 @@ type event struct {
 type reporter struct {
 	w    io.Writer
 	json bool
+	// live says what each install is doing before it ends.
+	live bool
 	// dnf and apt collect every system package the run wants, for one command at its end.
 	dnf, apt []string
 	// steps are the other commands only root can run.
@@ -57,7 +59,11 @@ func (r *reporter) emit(e event, text string) {
 }
 
 func (r *reporter) start(name, method, source string) {
-	r.emit(event{Event: "start", Name: name, Method: method, Source: source}, "")
+	var text string
+	if r.live {
+		text = "installing from " + source
+	}
+	r.emit(event{Event: "start", Name: name, Method: method, Source: source}, text)
 }
 
 func (r *reporter) progress(name, msg string) {

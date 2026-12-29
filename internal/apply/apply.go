@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/Rethunk-Tech/deckhand/internal/hold"
 	"github.com/Rethunk-Tech/deckhand/internal/manager"
 	"github.com/Rethunk-Tech/deckhand/internal/report"
+	"github.com/Rethunk-Tech/deckhand/internal/sh"
 )
 
 // Options are the apply verb's flags.
@@ -25,6 +27,8 @@ type Options struct {
 	Named bool
 	// Holds are the holds file's entries, for what a cleanup must not remove.
 	Holds hold.File
+	// Live is the terminal each update and stage shows its output on; nil collects it.
+	Live *os.File
 }
 
 // Item is one update to run.
@@ -186,8 +190,11 @@ func hostWide(ctx context.Context, w io.Writer, ms []manager.Manager, o Options,
 		if run == nil || o.Named || ctx.Err() != nil {
 			continue
 		}
+		if o.Live != nil {
+			fmt.Fprintf(w, "running %s %s\n", m.ID(), stage)
+		}
 		stageCtx, cancel := context.WithTimeout(ctx, stageTimeout)
-		out, err := run(stageCtx)
+		out, err := run(sh.Live(stageCtx, o.Live))
 		cancel()
 		if errors.Is(err, manager.ErrSkipped) {
 			fmt.Fprintf(w, "skipped: %s %s, in use\n", m.ID(), stage)
@@ -257,14 +264,14 @@ func Run(ctx context.Context, w io.Writer, byID map[string]manager.Manager, rep 
 			failed++
 			continue
 		}
-		if !applyOne(ctx, w, byID[it.Row.Manager], it) {
+		if !applyOne(ctx, w, byID[it.Row.Manager], it, o.Live) {
 			failed++
 		}
 	}
 	return failed
 }
 
-func applyOne(ctx context.Context, w io.Writer, m manager.Manager, it Item) (ok bool) {
+func applyOne(ctx context.Context, w io.Writer, m manager.Manager, it Item, live *os.File) (ok bool) {
 	r := it.Row
 	defer func() {
 		if p := recover(); p != nil {
@@ -272,7 +279,10 @@ func applyOne(ctx context.Context, w io.Writer, m manager.Manager, it Item) (ok 
 			ok = false
 		}
 	}()
-	out, err := m.Update(ctx, r.Pkg(), it.Target)
+	if live != nil {
+		fmt.Fprintf(w, "updating %s from %s\n", r.Key, r.Installed)
+	}
+	out, err := m.Update(sh.Live(ctx, live), r.Pkg(), it.Target)
 	printSudo(w, out)
 	switch {
 	case errors.Is(err, manager.ErrSkipped):

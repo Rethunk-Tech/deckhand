@@ -78,6 +78,8 @@ func runScript(ctx context.Context, out *reporter, name string, t tools.Install,
 			log.WriteString(line + "\n")
 			if out.json {
 				out.progress(name, line)
+			} else if out.live {
+				fmt.Fprintln(out.w, line)
 			}
 		}
 		_, _ = io.Copy(io.Discard, r)
@@ -89,7 +91,7 @@ func runScript(ctx context.Context, out *reporter, name string, t tools.Install,
 		err = fmt.Errorf("the installer ran out of time: %w", ctx.Err())
 	}
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
-		if !out.json {
+		if !out.json && !out.live {
 			out.log(name, log.String())
 		}
 		return fmt.Errorf("installer %s: %w", t.Script+t.Summed, err)

@@ -43,13 +43,33 @@ func Run(ctx context.Context, dir string, env []string, name string, args ...str
 	return out.String(), nil
 }
 
-// Combined runs like Run but returns stdout and stderr together, for an Update's log.
+type liveKey struct{}
+
+// Live makes Combined under ctx hand its command the terminal w; nil turns that off.
+func Live(ctx context.Context, w *os.File) context.Context {
+	return context.WithValue(ctx, liveKey{}, w)
+}
+
+// Combined runs like Run but returns stdout and stderr together, for an Update's log. Under Live it
+// shows the command and its output as it runs instead, and returns none.
 func Combined(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: argv comes from the managers and the user's own tools config, never from fetched text
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 	stopGently(cmd)
-	out, err := cmd.CombinedOutput()
+	var out []byte
+	var err error
+	if w, _ := ctx.Value(liveKey{}).(*os.File); w != nil {
+		fmt.Fprintf(w, "$ %s %s\n", name, strings.Join(args, " "))
+		cmd.Stdout, cmd.Stderr = w, w
+		// setsid is asked for where a command must not prompt.
+		if name != "setsid" {
+			cmd.Stdin = os.Stdin
+		}
+		err = cmd.Run()
+	} else {
+		out, err = cmd.CombinedOutput()
+	}
 	// ErrWaitDelay means the command succeeded and left a child behind.
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return string(out), fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)

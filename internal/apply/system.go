@@ -32,6 +32,9 @@ func NewHost() Host {
 			// Never killed: Ctrl-C reaches the child from the terminal, and it winds down itself.
 			cmd := exec.CommandContext(context.WithoutCancel(ctx), argv[0], argv[1:]...) //nolint:gosec // G204: fixed commands over installed package names and the user's holds
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+			if term.IsTerminal(os.Stdout.Fd()) {
+				fmt.Println("$", strings.Join(argv, " "))
+			}
 			return cmd.Run()
 		},
 	}

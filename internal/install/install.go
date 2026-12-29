@@ -47,6 +47,8 @@ type Options struct {
 	Terminal bool
 	Holds    hold.File
 	Home     string
+	// Live is the terminal each install shows its output on; nil collects it.
+	Live *os.File
 	// Exec runs one command and returns its combined output; nil means sh.Combined.
 	Exec func(ctx context.Context, dir string, env []string, name string, args ...string) (string, error)
 	// Fetch opens a URL's body; nil means an HTTP GET.
@@ -59,7 +61,7 @@ var runtimes = []string{"brew", "go", "uv", "bun"}
 // Run installs each missing tool and returns how many are still missing (held ones not counted).
 func Run(ctx context.Context, w io.Writer, list map[string]tools.Install, o Options) int {
 	o = o.defaults()
-	out := &reporter{w: w, json: o.JSON}
+	out := &reporter{w: w, json: o.JSON, live: o.Live != nil}
 	dirs := binDirs(ctx, o)
 	names := slices.Sorted(maps.Keys(list))
 	slices.SortStableFunc(names, func(a, b string) int {
@@ -156,7 +158,7 @@ func install1(ctx context.Context, o Options, out *reporter, name string, t tool
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	kept := keep(o.Home, t.Keep)
-	err := fetch(ctx, o, out, name, t, argv)
+	err := fetch(sh.Live(ctx, o.Live), o, out, name, t, argv)
 	// A failed installer may already have moved another tool's link.
 	if kerr := restore(out, name, kept); kerr != nil {
 		err = errors.Join(err, kerr)

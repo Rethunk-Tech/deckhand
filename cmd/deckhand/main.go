@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/charmbracelet/x/term"
+
 	"github.com/Rethunk-Tech/deckhand/internal/apply"
 	"github.com/Rethunk-Tech/deckhand/internal/hold"
 	"github.com/Rethunk-Tech/deckhand/internal/install"
@@ -25,6 +27,7 @@ import (
 	"github.com/Rethunk-Tech/deckhand/internal/managers/uv"
 	"github.com/Rethunk-Tech/deckhand/internal/registry"
 	"github.com/Rethunk-Tech/deckhand/internal/report"
+	"github.com/Rethunk-Tech/deckhand/internal/sh"
 	"github.com/Rethunk-Tech/deckhand/internal/tools"
 )
 
@@ -173,6 +176,26 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) (int
 	return runReport(ctx, args, stdout)
 }
 
+// terminal is stdout when a person watches it, else nil.
+func terminal(stdout io.Writer) *os.File {
+	if stdout == io.Writer(os.Stdout) && term.IsTerminal(os.Stdout.Fd()) {
+		return os.Stdout
+	}
+	return nil
+}
+
+// checking names what a report is about to wait for: it prints nothing until every manager answers.
+func checking(live *os.File, ms []manager.Manager) {
+	if live == nil {
+		return
+	}
+	ids := make([]string, len(ms))
+	for i, m := range ms {
+		ids[i] = m.ID()
+	}
+	fmt.Fprintf(os.Stderr, "checking for updates: %s\n", strings.Join(ids, " "))
+}
+
 func failure(err error) (int, error) {
 	var ue usageError
 	switch {
@@ -236,6 +259,9 @@ func runReport(ctx context.Context, args []string, stdout io.Writer) (int, error
 	holds, err := hold.Load(hp)
 	if err != nil {
 		return exitError, err
+	}
+	if !asJSON {
+		checking(terminal(stdout), detected)
 	}
 	rep, err := report.Collect(ctx, report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters, Timings: timingsTo(timed)})
 	switch {
@@ -532,6 +558,7 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 		return exitError, err
 	}
 	o.Holds = holds
+	o.Live = terminal(stdout)
 	detected, _ := registry.Split(allManagers())
 	if system {
 		aliasDNF(detected)
@@ -547,6 +574,7 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	if !dry {
 		stale = apply.Refresh(ctx, stdout, detected, o)
 	}
+	checking(o.Live, detected)
 	opts := report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters, Major: o.Major}
 	rep, err := report.Collect(ctx, opts)
 	switch {
@@ -586,7 +614,7 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 		return exitOK, nil
 	}
 	failed += stale + unchecked + apply.Run(ctx, stdout, byID, rep, plan, o)
-	failed += apply.RunSystemFlatpaks(ctx, stdout, byID["flatpak"], flatpaks, host)
+	failed += apply.RunSystemFlatpaks(sh.Live(ctx, o.Live), stdout, byID["flatpak"], flatpaks, host)
 	failed += apply.Finish(ctx, stdout, detected, rep, o)
 	tally.Summary()
 	if failed > 0 || len(plan.Refused) > 0 {
@@ -683,6 +711,9 @@ func runInstall(ctx context.Context, args []string, stdout io.Writer) (int, erro
 		defer release()
 	}
 	o.Terminal = slices.Contains(sets, "terminal")
+	if !o.JSON {
+		o.Live = terminal(stdout)
+	}
 	if install.Run(ctx, stdout, want, o) > 0 {
 		return exitFailed, nil
 	}

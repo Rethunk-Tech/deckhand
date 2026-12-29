@@ -10,6 +10,7 @@ Notable changes to `deckhand`. The format follows
 
 - The `sessions` set gains bc, file, xxd, patch, perl, ssh, scp, strings and python, and drops difft, typos, watchexec, buf and zizmor.
 - New opt-in sets: `documents`, `database`, `containers`, `cloud`, `dotnet` and `vm`; `cloud-hypervisor` is a built-in from its pinned release.
+- On Debian `fd` comes from Homebrew: apt's package gives only `fdfind`, which agent shells cannot run as `fd`.
 
 ## [0.5.0] - 2026-12-29
 

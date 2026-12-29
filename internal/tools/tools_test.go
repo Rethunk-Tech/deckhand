@@ -126,3 +126,17 @@ func TestSetsLoadAndTerminalToolsStayInTheirOwnSet(t *testing.T) {
 		}
 	}
 }
+
+// Debian's fd-find installs fdfind, and the sessions set is for shells that load no alias.
+func TestSessionsSetNamesItsCommandsOnDebian(t *testing.T) {
+	t.Parallel()
+	all, _, err := tools.Known()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range all["fd"].Sources {
+		if s.APT != "" {
+			t.Errorf("fd offers apt's %s, which gives no fd command", s.APT)
+		}
+	}
+}

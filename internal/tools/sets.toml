@@ -168,7 +168,8 @@ apt = "zoxide"
 
 [install.fd]
 also = ["fdfind"]
-sources = [{ dnf = "fd-find", apt = "fd-find" }, { brew = "fd" }]
+# Not apt: Debian's fd-find gives only fdfind.
+sources = [{ dnf = "fd-find" }, { brew = "fd" }]
 
 [install.ast-grep]
 sources = [{ brew = "ast-grep" }]

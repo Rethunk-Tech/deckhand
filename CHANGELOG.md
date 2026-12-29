@@ -16,7 +16,7 @@ Notable changes to `deckhand`. The format follows
 ||||||| parent of 995ef87 (fix(apply): show a running command's output on a terminal)
 ### Fixed
 
-- On a terminal, `apply` and `install` show each command and its output as it runs, and name the check or download they are waiting on, instead of looking hung. Piped and `--json` output is unchanged.
+- On a terminal, `apply` and `install` show each command and its output as it runs, and name the checks (also on a bare `deckhand`) or download they are waiting on, instead of looking hung. Piped and `--json` output is unchanged.
 
 ## [0.6.0] - 2026-12-29
 

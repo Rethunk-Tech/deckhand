@@ -330,3 +330,37 @@ func TestTextOmitsPinsAheadBuildsAndUnjudgedSelfUpdaters(t *testing.T) {
 		t.Errorf("--all pinned row = %q", buf.String())
 	}
 }
+
+type slowManager struct {
+	table
+	release chan struct{}
+}
+
+func (m slowManager) Installed(context.Context) ([]manager.Pkg, error) {
+	select {
+	case <-m.release:
+	case <-time.After(20 * time.Second):
+	}
+	return m.pkgs, nil
+}
+
+func TestWaitingNamesTheManagersStillPending(t *testing.T) {
+	t.Parallel()
+	slow := slowManager{table{id: "slow"}, make(chan struct{})}
+	var last []string
+	released := false
+	_, err := report.Collect(t.Context(), report.Options{
+		Managers: []manager.Manager{table{id: "quick"}, slow},
+		// Collect calls this under a lock, so the variables need none.
+		Waiting: func(pending []string) {
+			last = pending
+			if !released && slices.Equal(pending, []string{"slow"}) {
+				released = true
+				close(slow.release)
+			}
+		},
+	})
+	if err != nil || !released || len(last) != 0 {
+		t.Errorf("released %v, last %v, %v", released, last, err)
+	}
+}

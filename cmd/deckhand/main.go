@@ -184,16 +184,26 @@ func terminal(stdout io.Writer) *os.File {
 	return nil
 }
 
-// checking names what a report is about to wait for: it prints nothing until every manager answers.
-func checking(live *os.File, ms []manager.Manager) {
-	if live == nil {
-		return
+// collect is report.Collect behind one redrawn line naming the managers not yet answered, since the
+// report prints nothing until all have. With no terminal to redraw it on, there is no line.
+func collect(ctx context.Context, live *os.File, o report.Options) (report.Report, error) {
+	if live != nil && term.IsTerminal(os.Stderr.Fd()) {
+		var drawn string
+		o.Waiting = func(pending []string) {
+			line := "checking for updates, waiting for: " + strings.Join(pending, " ")
+			// A wrapped line cannot be redrawn.
+			if width, _, err := term.GetSize(os.Stderr.Fd()); err == nil && width > 1 && len(line) >= width {
+				line = line[:width-1]
+			}
+			// Each lookup counts in and out: only a new set of names is worth a redraw.
+			if len(pending) > 0 && line != drawn {
+				drawn = line
+				fmt.Fprint(os.Stderr, "\r\x1b[K"+line)
+			}
+		}
+		defer fmt.Fprint(os.Stderr, "\r\x1b[K")
 	}
-	ids := make([]string, len(ms))
-	for i, m := range ms {
-		ids[i] = m.ID()
-	}
-	fmt.Fprintf(os.Stderr, "checking for updates: %s\n", strings.Join(ids, " "))
+	return report.Collect(ctx, o)
 }
 
 func failure(err error) (int, error) {
@@ -260,10 +270,11 @@ func runReport(ctx context.Context, args []string, stdout io.Writer) (int, error
 	if err != nil {
 		return exitError, err
 	}
+	var live *os.File
 	if !asJSON {
-		checking(terminal(stdout), detected)
+		live = terminal(stdout)
 	}
-	rep, err := report.Collect(ctx, report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters, Timings: timingsTo(timed)})
+	rep, err := collect(ctx, live, report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters, Timings: timingsTo(timed)})
 	switch {
 	case errors.Is(err, report.ErrNoTool), errors.Is(err, report.ErrNoManager):
 		return exitUsage, err
@@ -574,9 +585,8 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	if !dry {
 		stale = apply.Refresh(ctx, stdout, detected, o)
 	}
-	checking(o.Live, detected)
 	opts := report.Options{Managers: detected, Holds: holds, Now: time.Now(), Filters: filters, Major: o.Major}
-	rep, err := report.Collect(ctx, opts)
+	rep, err := collect(ctx, o.Live, opts)
 	switch {
 	case errors.Is(err, report.ErrNoTool), errors.Is(err, report.ErrNoManager):
 		return exitUsage, err

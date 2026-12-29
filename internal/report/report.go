@@ -77,6 +77,8 @@ type Options struct {
 	Filters []string
 	// Timings, when set, receives where the run spent its wall time (--timings).
 	Timings io.Writer
+	// Waiting, when set, is told the managers still listing or looking up, each time that changes.
+	Waiting func(pending []string)
 	// Major is set by `apply --major`: a major update of a dependency clears `blocked by major`.
 	Major bool
 }
@@ -132,10 +134,13 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 	lists := make([]listed, len(o.Managers))
 	done := make([]chan struct{}, len(o.Managers))
 	var wg sync.WaitGroup
+	w := &waiting{n: map[string]int{}, tell: o.Waiting}
 	for i, m := range o.Managers {
 		done[i] = make(chan struct{})
+		listed1 := w.start(m.ID())
 		wg.Go(func() {
 			defer close(done[i])
+			defer listed1()
 			lists[i] = listed{m: m}
 			defer recoverInto(&lists[i].err)
 			defer t.since(false, m.ID(), time.Now())
@@ -143,7 +148,7 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 		})
 	}
 	sem := make(chan struct{}, maxLookups)
-	spec := speculate(ctx, lists, done, sem, o, t)
+	spec := speculate(ctx, lists, done, sem, o, t, w)
 	wg.Wait()
 	t.markListed()
 
@@ -203,7 +208,9 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 			rows[i], latestErr[i] = s.row, s.err
 			continue
 		}
+		looked := w.start(rows[i].Manager)
 		wg.Go(func() {
+			defer looked()
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			defer recoverInto(&latestErr[i])
@@ -226,6 +233,31 @@ func Collect(ctx context.Context, o Options) (Report, error) {
 	return rep, nil
 }
 
+// waiting counts each manager's listing and lookups in flight.
+type waiting struct {
+	mu   sync.Mutex
+	n    map[string]int
+	tell func([]string)
+}
+
+// start counts one in and returns what counts it out.
+func (w *waiting) start(id string) func() {
+	if w.tell == nil {
+		return func() {}
+	}
+	w.add(id, 1)
+	return func() { w.add(id, -1) }
+}
+
+func (w *waiting) add(id string, d int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.n[id] += d; w.n[id] == 0 {
+		delete(w.n, id)
+	}
+	w.tell(slices.Sorted(maps.Keys(w.n)))
+}
+
 // sortRows orders every bucket by key: managers list in their own order (self walks a map).
 func sortRows(rep *Report) {
 	byKey := func(a, b Row) int { return strings.Compare(a.Key, b.Key) }
@@ -245,7 +277,7 @@ type specRow struct {
 // keeps one only when its final pre-resolve row is identical, so the report cannot change. The
 // unowned Scanner needs every fence and stops the walk. A filtered run resolves only the rows a
 // filter names; their dependencies are resolved after listing, as before.
-func speculate(ctx context.Context, lists []listed, done []chan struct{}, sem chan struct{}, o Options, t *timings) func() map[string]*specRow {
+func speculate(ctx context.Context, lists []listed, done []chan struct{}, sem chan struct{}, o Options, t *timings, w *waiting) func() map[string]*specRow {
 	out := map[string]*specRow{}
 	var wg sync.WaitGroup
 	walked := make(chan struct{})
@@ -267,7 +299,9 @@ func speculate(ctx context.Context, lists []listed, done []chan struct{}, sem ch
 				s.row = s.pre
 				s.row.Flags = slices.Clone(s.pre.Flags)
 				m := l.m
+				looked := w.start(m.ID())
 				wg.Go(func() {
+					defer looked()
 					sem <- struct{}{}
 					defer func() { <-sem }()
 					defer recoverInto(&s.err)

@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 [[ $- == *i* && -t 0 && -z "$CLAUDECODE$CURSOR_AGENT$CURSOR_TRACE_ID" ]] || return 0
 [[ -z ${FREEHAND_SESSION-} ]] || return 0 # Freehand's agent shells
 # Add-ons for a person at a terminal. deckhand wrote this once; it is yours to edit.
@@ -5,10 +6,13 @@
 
 # ble.sh is loaded first and attached near the end.
 if [[ -z ${BLE_VERSION-} && -r ~/.local/share/blesh/ble.sh ]]; then
+  # shellcheck source=/dev/null
   source ~/.local/share/blesh/ble.sh --noattach
   _dh_ble=1
 fi
 
+# Not followed; the variables are settings oh-my-bash reads.
+# shellcheck disable=SC1091,SC2034
 if ! declare -F _omb_module_require >/dev/null && [[ -r ~/.oh-my-bash/oh-my-bash.sh ]]; then
   OSH=~/.oh-my-bash
   OSH_THEME="" # starship is the prompt

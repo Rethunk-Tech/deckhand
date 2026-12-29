@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # PATH for every shell, agents included. deckhand wrote this once; it is yours to edit.
 # Each folder goes after the system's, so Homebrew's flock, script and python3 do not shadow them.
 for _d in "$HOME/.local/bin" "$HOME/go/bin" "$HOME/.cargo/bin" "$HOME/.bun/bin" \

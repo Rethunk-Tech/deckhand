@@ -45,9 +45,47 @@ func New() *Manager {
 // ID is the manager id used in MANAGER: and JSON.
 func (*Manager) ID() string { return "self" }
 
-// Detect reports whether any tool entry exists.
-func (m *Manager) Detect() bool {
+// load is the user's entries plus each built-in whose maker-installed binary is on PATH.
+func (m *Manager) load() (map[string]tools.Tool, error) {
 	t, err := tools.Load(m.dir)
+	if err != nil {
+		return nil, fmt.Errorf("load tools: %w", err)
+	}
+	for name, b := range tools.BuiltinTools() {
+		if _, set := t[name]; set {
+			continue
+		}
+		owns := func(bin string) bool { return m.under(bin, b.Home) }
+		if len(b.Bins) > 0 {
+			b.Bins = slices.DeleteFunc(b.Bins, func(bin string) bool { return !owns(bin) })
+		}
+		if owns(name) {
+			t[name] = b.Tool
+		}
+	}
+	return t, nil
+}
+
+// under reports whether bin on PATH resolves to home-relative dir, or into it.
+func (m *Manager) under(bin, dir string) bool {
+	path, err := exec.LookPath(bin)
+	if err != nil {
+		return false
+	}
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	want := filepath.Join(m.home, dir)
+	if resolved, err := filepath.EvalSymlinks(want); err == nil {
+		want = resolved
+	}
+	return target == want || strings.HasPrefix(target, want+string(filepath.Separator))
+}
+
+// Detect reports whether any tool entry applies.
+func (m *Manager) Detect() bool {
+	t, err := m.load()
 	return err == nil && len(t) > 0
 }
 
@@ -115,9 +153,9 @@ func anyOnPath(bins []string) bool {
 // Installed runs each present tool's version command, and never any other: a binary with no
 // entry is not executed.
 func (m *Manager) Installed(ctx context.Context) ([]manager.Pkg, error) {
-	t, err := tools.Load(m.dir)
+	t, err := m.load()
 	if err != nil {
-		return nil, fmt.Errorf("load tools: %w", err)
+		return nil, err
 	}
 	// Version commands run concurrently; results keep name order so claims stay stable.
 	names := slices.Sorted(maps.Keys(t))
@@ -187,9 +225,9 @@ func (m *Manager) list(ctx context.Context, name string, tool tools.Tool) (manag
 // Latest runs the entry's latest command, never when the tool updates itself (a check can apply
 // the update). Output is JSON with update_available, else the last version it prints.
 func (m *Manager) Latest(ctx context.Context, p manager.Pkg, _ string) (manager.Release, error) {
-	t, err := tools.Load(m.dir)
+	t, err := m.load()
 	if err != nil {
-		return manager.Release{}, fmt.Errorf("load tools: %w", err)
+		return manager.Release{}, err
 	}
 	tool := t[p.Name]
 	if len(tool.Latest) == 0 {
@@ -224,9 +262,9 @@ func Judge(out, installed string) manager.Release {
 
 // Update runs the entry's update command; with none the tool cannot be updated by deckhand.
 func (m *Manager) Update(ctx context.Context, p manager.Pkg, _ string) (string, error) {
-	t, err := tools.Load(m.dir)
+	t, err := m.load()
 	if err != nil {
-		return "", fmt.Errorf("load tools: %w", err)
+		return "", err
 	}
 	argv := t[p.Name].Update
 	if len(argv) == 0 {

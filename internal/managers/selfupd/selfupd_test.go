@@ -80,3 +80,32 @@ func TestSelfUpdateAlwaysAndDisableEnv(t *testing.T) {
 		t.Errorf("set disable env = %s", got)
 	}
 }
+
+func TestBuiltinEntryAppliesOnlyToTheMakersInstall(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	native := filepath.Join(home, ".local", "share", "claude", "versions", "2.0.0")
+	other := filepath.Join(home, "elsewhere", "codex")
+	for _, p := range []string{native, other} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("#!/bin/sh\necho 2.0.0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(bin, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for link, to := range map[string]string{"claude": native, "codex": other} {
+		if err := os.Symlink(to, filepath.Join(bin, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	t.Setenv("DISABLE_AUTOUPDATER", "")
+	pkgs, err := selfupd.NewAt(t.TempDir(), home).Installed(t.Context())
+	if err != nil || len(pkgs) != 1 || pkgs[0].Name != "claude" || pkgs[0].Version != "2.0.0" || pkgs[0].Meta["self_update"] != "on" {
+		t.Fatalf("%+v %v", pkgs, err)
+	}
+}

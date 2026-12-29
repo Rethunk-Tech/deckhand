@@ -125,7 +125,8 @@ lefthook install
 ```
 
 That is per clone; git does not commit hooks. Pre-commit scans staged changes for secrets, and
-pre-push runs `gate`.
+runs `go vet` and `golangci-lint` on the Go packages a commit touches, as staged. Pre-push runs
+`gate`.
 
 ## Verify
 

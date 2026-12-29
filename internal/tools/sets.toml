@@ -11,9 +11,14 @@
 #   sources = [{ dnf = "jq", apt = "jq" }, { brew = "jq" }]
 
 [set]
+# What bosun names in its host-tools check (one entry for coreutils), plus what its install and deploy
+# scripts call (curl, rsync, unzip, python3) and the agent CLIs. The sound, notification, xdg and
+# openssl ones matter only on a desktop or with TLS.
 bosun = [
-  "git", "curl", "jq", "rsync", "flock", "ss", "ps", "script", "inotifywait", "gh", "python3", "unzip", "tar",
-  "chromium", "bun", "shfmt", "go", "uv", "gate", "rgit", "repo-ops", "claude",
+  "git", "gh", "jq", "inotifywait", "rg", "find", "bash", "tar", "zip", "systemctl", "zdump", "stty", "script",
+  "flock", "ps", "ss", "awk", "magick", "nethogs", "chromium", "openssl", "pw-play", "notify-send", "xdg-open",
+  "curl", "rsync", "unzip", "python3",
+  "bun", "shfmt", "go", "uv", "gate", "rgit", "repo-ops", "deckhand", "claude", "cursor-agent",
 ]
 sessions = [
   "brew", "go", "uv", "rg", "fd", "shellcheck", "node", "magick", "rustup", "ast-grep", "yq", "tokei", "difft", "actionlint",
@@ -79,6 +84,55 @@ apt = "tar"
 also = ["chromium-browser"]
 dnf = "chromium"
 apt = "chromium"
+
+[install.find]
+dnf = "findutils"
+apt = "findutils"
+
+[install.bash]
+dnf = "bash"
+apt = "bash"
+
+[install.zip]
+dnf = "zip"
+apt = "zip"
+
+[install.systemctl]
+dnf = "systemd"
+apt = "systemd"
+
+[install.zdump]
+dnf = "glibc-common"
+apt = "libc-bin"
+
+[install.stty]
+dnf = "coreutils"
+apt = "coreutils"
+
+[install.awk]
+dnf = "gawk"
+apt = "gawk"
+
+[install.nethogs]
+dnf = "nethogs"
+apt = "nethogs"
+
+[install.openssl]
+dnf = "openssl"
+apt = "openssl"
+
+[install.pw-play]
+also = ["paplay"]
+dnf = "pipewire-utils"
+apt = "pipewire-bin"
+
+[install.notify-send]
+dnf = "libnotify"
+apt = "libnotify-bin"
+
+[install.xdg-open]
+dnf = "xdg-utils"
+apt = "xdg-utils"
 
 [install.rg]
 dnf = "ripgrep"

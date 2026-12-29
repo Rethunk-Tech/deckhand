@@ -57,6 +57,7 @@ func Builtins() map[string]Install {
 		},
 		"go":       {GoDist: true, Needs: []string{"tar"}, VersionArgs: []string{"version"}},
 		"shfmt":    {Go: "mvdan.cc/sh/v3/cmd/shfmt"},
+		"deckhand": {Go: "github.com/Rethunk-Tech/deckhand/cmd/deckhand"},
 		"gate":     {Go: "github.com/Rethunk-Tech/rethunk-gate-cli/cmd/gate"},
 		"rgit":     {Release: rgit()},
 		"repo-ops": {UV: "git+https://github.com/Rethunk-Tech/repo-ops", Needs: []string{"git"}},

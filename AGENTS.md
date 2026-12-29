@@ -32,7 +32,8 @@ cannot resolve that check from PATH.
 | `internal/manager` | The `Manager` interface, version ceiling and pick helpers |
 | `internal/registry` | The manager list in claim order |
 | `internal/report` | Claims, filters, buckets, text and JSON output |
-| `internal/install` | `install`: the missing `[install.NAME]` tools; never touches a present one |
+| `internal/install` | `install`: the missing named or listed tools; never touches a present one |
+| `internal/tools/builtin.go`, `sets.toml` | Built-in install and report entries; named sets |
 | `internal/apply` | The apply lock, row selection, pin/restore and the per-row verify |
 | `internal/hold` | `holds.toml` read, write, expiry |
 | `internal/tools` | `tools.toml` and `tools.d` loading |

@@ -1,0 +1,165 @@
+# What `deckhand install --set NAME` installs, and how to get tools the built-in entries do not cover.
+#
+# [set] maps a set's name to entry names: built-in ones (builtin.go) or tables below.
+#
+# [install.NAME] takes the keys a user's tools.toml does. NAME is the binary. Either one source key
+# (go, uv, bun, cargo, brew, script, release), or a system package (dnf and apt, each the package's
+# name there: it is listed for the person to install, never run), or an ordered list of such sources,
+# of which the first usable on the machine wins:
+#
+#   [install.jq]
+#   sources = [{ dnf = "jq", apt = "jq" }, { brew = "jq" }]
+
+[set]
+bosun = [
+  "git", "curl", "jq", "rsync", "flock", "ss", "ps", "script", "inotifywait", "gh", "python3", "unzip", "tar",
+  "chromium", "bun", "shfmt", "go", "uv", "gate", "rgit", "repo-ops", "claude",
+]
+sessions = [
+  "brew", "go", "uv", "rg", "fd", "shellcheck", "node", "magick", "rustup", "ast-grep", "yq", "tokei", "difft", "actionlint",
+  "gitleaks", "typos", "osv-scanner", "watchexec", "buf", "zizmor", "check-jsonschema", "govulncheck",
+]
+# Comfort tools for a person's own terminal; never part of the other sets. Only the programs: nothing
+# writes shell setup for them.
+terminal = ["starship", "atuin", "fzf", "zoxide", "eza", "bat", "delta"]
+
+[install.git]
+dnf = "git"
+apt = "git"
+
+[install.curl]
+dnf = "curl"
+apt = "curl"
+
+[install.jq]
+dnf = "jq"
+apt = "jq"
+
+[install.rsync]
+dnf = "rsync"
+apt = "rsync"
+
+[install.flock]
+dnf = "util-linux"
+apt = "util-linux"
+
+[install.ss]
+dnf = "iproute"
+apt = "iproute2"
+
+[install.ps]
+dnf = "procps-ng"
+apt = "procps"
+
+[install.script]
+dnf = "util-linux-script"
+apt = "bsdutils"
+
+[install.inotifywait]
+dnf = "inotify-tools"
+apt = "inotify-tools"
+
+[install.gh]
+dnf = "gh"
+apt = "gh"
+
+[install.python3]
+dnf = "python3"
+apt = "python3"
+
+[install.unzip]
+dnf = "unzip"
+apt = "unzip"
+
+[install.tar]
+dnf = "tar"
+apt = "tar"
+
+[install.chromium]
+also = ["chromium-browser"]
+dnf = "chromium"
+apt = "chromium"
+
+[install.rg]
+dnf = "ripgrep"
+apt = "ripgrep"
+
+[install.shellcheck]
+dnf = "ShellCheck"
+apt = "shellcheck"
+
+[install.node]
+sources = [{ dnf = "nodejs" }, { brew = "node" }]
+
+[install.magick]
+dnf = "ImageMagick"
+apt = "imagemagick"
+
+[install.fzf]
+dnf = "fzf"
+apt = "fzf"
+
+[install.zoxide]
+dnf = "zoxide"
+apt = "zoxide"
+
+[install.fd]
+sources = [{ dnf = "fd-find" }, { brew = "fd" }]
+
+[install.rustup]
+script = "https://sh.rustup.rs"
+args = ["-y"]
+
+[install.ast-grep]
+sources = [{ brew = "ast-grep" }]
+
+[install.yq]
+sources = [{ dnf = "yq" }, { go = "github.com/mikefarah/yq/v4" }]
+
+[install.tokei]
+sources = [{ dnf = "tokei", apt = "tokei" }, { brew = "tokei" }]
+
+[install.difft]
+sources = [{ dnf = "difftastic" }, { brew = "difftastic" }]
+
+[install.actionlint]
+go = "github.com/rhysd/actionlint/cmd/actionlint"
+
+[install.gitleaks]
+sources = [{ dnf = "gitleaks", apt = "gitleaks" }, { brew = "gitleaks" }]
+
+[install.typos]
+sources = [{ brew = "typos-cli" }]
+
+[install.osv-scanner]
+go = "github.com/google/osv-scanner/v2/cmd/osv-scanner"
+
+[install.watchexec]
+sources = [{ brew = "watchexec" }]
+
+[install.buf]
+sources = [{ brew = "buf" }]
+
+[install.zizmor]
+uv = "zizmor"
+
+[install.check-jsonschema]
+uv = "check-jsonschema"
+
+[install.govulncheck]
+go = "golang.org/x/vuln/cmd/govulncheck"
+
+[install.starship]
+sources = [{ apt = "starship" }, { brew = "starship" }]
+
+[install.atuin]
+sources = [{ dnf = "atuin", apt = "atuin" }, { brew = "atuin" }]
+
+[install.eza]
+sources = [{ dnf = "eza", apt = "eza" }, { brew = "eza" }]
+
+[install.bat]
+sources = [{ dnf = "bat" }, { brew = "bat" }]
+
+[install.delta]
+sources = [{ dnf = "git-delta", apt = "git-delta" }, { brew = "git-delta" }]

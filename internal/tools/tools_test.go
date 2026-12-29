@@ -3,6 +3,7 @@ package tools_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Rethunk-Tech/deckhand/internal/tools"
@@ -109,4 +110,17 @@ func FuzzLoad(f *testing.F) {
 		_, _ = tools.LoadAppImages(dir)
 		_, _ = tools.LoadInstalls(dir)
 	})
+}
+
+func TestSetsLoadAndTerminalToolsStayInTheirOwnSet(t *testing.T) {
+	t.Parallel()
+	all, sets, err := tools.Known()
+	if err != nil || all["rg"].DNF != "ripgrep" || len(sets["bosun"]) == 0 || len(sets["sessions"]) == 0 || len(sets["terminal"]) == 0 {
+		t.Fatalf("%v %v", sets, err)
+	}
+	for _, n := range sets["terminal"] {
+		if slices.Contains(sets["bosun"], n) || slices.Contains(sets["sessions"], n) {
+			t.Errorf("%s is a terminal comfort tool", n)
+		}
+	}
 }

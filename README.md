@@ -32,7 +32,7 @@ A worked example and the contracts: [HUMANS.md](HUMANS.md).
 - `deckhand --help` (also `-h` or `help`) prints the usage; `deckhand hold|apply|install --help` prints that verb's usage. Both exit 0 without doing anything.
 - Never downgrades: an install newer than the latest release is reported `ahead` and left alone.
 - A major bump (the first non-zero version component) is listed apart from ordinary updates.
-- `deckhand install [--dry-run]` installs the tools listed as `[install.NAME]` that are missing, through go, uv, bun, cargo or a sha256-pinned GitHub release binary; a present tool is never touched.
+- `deckhand install [--dry-run]` installs the tools listed as `[install.NAME]` that are missing, through go, uv, bun, cargo, brew, a sha256-pinned GitHub release binary or a maker's own installer, and knows the agent CLIs by name; a present tool is never touched.
 - `deckhand hold` caps a tool at a version or skips it, with an optional expiry date; with no arguments it lists the holds.
 
 ## Documentation

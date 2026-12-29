@@ -6,6 +6,13 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `install NAME...` takes built-in entries with no config: claude, cursor-agent, agy, codex, grok, brew, uv, bun, go, shfmt, gate, rgit and repo-ops. A user's own `[install.NAME]` wins; with no name nothing built-in is installed.
+- Install kinds `script` (a maker's installer, https only, downloaded whole, run with no terminal under a time limit), `brew`, system packages (`dnf`, `apt`: listed, never run) and ordered `sources`.
+- `install --set bosun`, `sessions` and `terminal` (sets are in `internal/tools/sets.toml`), `install --list`, and `--json` events.
+- The report knows the maker-installed CLIs and their update verbs.
+
 ## [0.4.0] - 2026-12-27
 
 ### Added

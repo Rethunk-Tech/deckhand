@@ -46,7 +46,7 @@ type AppImage struct {
 	Update []string `toml:"update"`
 }
 
-// Install is how to get one tool that is missing: exactly one field is set.
+// Install is how to get one tool that is missing: exactly one of the TOML fields, or GoDist, is set.
 type Install struct {
 	Go    string `toml:"go"`
 	UV    string `toml:"uv"`
@@ -54,6 +54,34 @@ type Install struct {
 	Cargo string `toml:"cargo"`
 	// Release is a GitHub release binary, placed in ~/.local/bin once its checksum matches.
 	Release *Release `toml:"release"`
+	// Script is the https URL of the maker's own installer script.
+	// Also are other names the binary goes by.
+	Also   []string `toml:"also"`
+	Script string   `toml:"script"`
+	// Args are passed to the script; only sets.toml and built-ins use them.
+	Args []string `toml:"args"`
+	Brew string   `toml:"brew"`
+	// DNF and APT name a system package, listed for the person and never installed.
+	DNF string `toml:"dnf"`
+	APT string `toml:"apt"`
+	// Sources are tried in order; the first usable on this machine wins.
+	Sources []Install `toml:"sources"`
+
+	// The rest only built-in entries set.
+
+	// GoDist installs the newest Go from go.dev.
+	GoDist bool `toml:"-"`
+	// Prefix is a directory that must be writable, and that only root can make.
+	Prefix string `toml:"-"`
+	// Needs are commands that only a root package provides.
+	Needs []string `toml:"-"`
+	Env   []string `toml:"-"`
+	// VersionArgs prints the version; empty means --version.
+	VersionArgs []string `toml:"-"`
+	// Impostor marks a binary of this name whose version says so as some other tool's.
+	Impostor string `toml:"-"`
+	// Keep are another tool's links that this installer must leave working.
+	Keep []Link `toml:"-"`
 }
 
 // Release pins one asset, a bare executable, of the GitHub release tagged "v"+Version.
@@ -145,6 +173,58 @@ func loadFile(path string, into map[string]Tool) error {
 	return nil
 }
 
+// check refuses an entry that does not say exactly how to get one binary.
+func (in Install) check(name string) error {
+	if name != filepath.Base(name) {
+		return fmt.Errorf("install %q needs a plain binary name", name)
+	}
+	if len(in.Sources) == 0 {
+		return in.checkSource(name)
+	}
+	if n := in.methods(); n != 0 {
+		return fmt.Errorf("install %q: sources excludes every other key", name)
+	}
+	for _, s := range in.Sources {
+		if len(s.Sources) > 0 {
+			return fmt.Errorf("install %q: a source cannot list sources", name)
+		}
+		if err := s.checkSource(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// methods counts the ways in names; a system package is one way, whatever it is called where.
+func (in Install) methods() int {
+	n := 0
+	for _, s := range []string{in.Go, in.UV, in.Bun, in.Cargo, in.Brew, in.Script, in.DNF + in.APT} {
+		if s != "" {
+			n++
+		}
+	}
+	if in.Release != nil {
+		n++
+	}
+	return n
+}
+
+func (in Install) checkSource(name string) error {
+	flag := slices.ContainsFunc([]string{in.Go, in.UV, in.Bun, in.Cargo, in.Brew, in.DNF, in.APT}, func(s string) bool {
+		return strings.HasPrefix(s, "-") || strings.ContainsAny(s, "\n;&|$`")
+	})
+	if in.methods() != 1 || flag {
+		return fmt.Errorf("install %q needs exactly one of go, uv, bun, cargo, brew, script, release or dnf/apt", name)
+	}
+	if in.Script != "" && !strings.HasPrefix(in.Script, "https://") {
+		return fmt.Errorf("install %q: script must be an https URL", name)
+	}
+	if in.Release != nil && !in.Release.valid() {
+		return fmt.Errorf("install %q: release needs repo, version, asset and sha256 (64 lowercase hex)", name)
+	}
+	return nil
+}
+
 // LoadInstalls reads the [install.NAME] tables of dir/tools.toml and tools.d/*.toml, keyed by the
 // binary's name. As in Load, a drop-in beats tools.toml and two drop-ins may not share a name.
 func LoadInstalls(dir string) (map[string]Install, error) {
@@ -160,16 +240,8 @@ func LoadInstalls(dir string) (map[string]Install, error) {
 			return nil, err
 		}
 		for name, in := range f.Install {
-			set := slices.DeleteFunc([]string{in.Go, in.UV, in.Bun, in.Cargo}, func(s string) bool { return s == "" })
-			methods := len(set)
-			if in.Release != nil {
-				methods++
-			}
-			if methods != 1 || (len(set) == 1 && strings.HasPrefix(set[0], "-")) || name != filepath.Base(name) {
-				return nil, fmt.Errorf("%s: install %q needs a plain binary name and exactly one of go, uv, bun, cargo or release", p, name)
-			}
-			if in.Release != nil && !in.Release.valid() {
-				return nil, fmt.Errorf("%s: install %q: release needs repo, version, asset and sha256 (64 lowercase hex)", p, name)
+			if err := in.check(name); err != nil {
+				return nil, fmt.Errorf("%s: %w", p, err)
 			}
 			if prev, dup := seen[name]; dup {
 				return nil, fmt.Errorf("install %q is in both %s and %s", name, prev, p)

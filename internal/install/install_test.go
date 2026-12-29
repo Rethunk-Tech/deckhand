@@ -64,7 +64,7 @@ func TestOnlyMissingToolsAreInstalledPastAMissingPrerequisite(t *testing.T) {
 	if got := strings.Join(ran, ";"); n != 2 || got != "go install x/want@latest;go install x/other@latest" {
 		t.Fatalf("missing %d, ran %q\n%s", n, got, out.String())
 	}
-	for _, want := range []string{"want: installed\n", "nouv: needs uv; get it with: curl", "wrongname: failed", "held: held", "offpath: present at"} {
+	for _, want := range []string{"want: installed\n", "nouv: needs uv; get it with: deckhand install uv", "wrongname: failed", "held: held", "offpath: present at"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}

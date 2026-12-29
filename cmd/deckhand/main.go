@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -46,7 +47,7 @@ const usageTop = `usage: deckhand [--json] [--all] [--managers] [--timings] [--s
        deckhand hold [[MANAGER:]TOOL VERSION|--skip] [--until DATE] [--reason TEXT]
        deckhand hold --rm [MANAGER:]TOOL
        deckhand apply [--major] [--system] [--dry-run] [[MANAGER:]TOOL...]
-       deckhand install [--dry-run]
+       deckhand install [--dry-run] [--json] [--set SET]... [--list] [NAME...]
        deckhand --version | --help | -h | help
 
 With no verb, deckhand reports which tools have a newer release (read-only). Filters name rows:
@@ -97,15 +98,19 @@ update, is refused or cannot be checked); 2 usage or no manager answered; 3 runt
 4 another apply holds the lock.
 `
 
-const usageInstall = `usage: deckhand install [--dry-run]
+const usageInstall = `usage: deckhand install [--dry-run] [--json] [--set SET]... [NAME...]
+       deckhand install --list [--json]
 
-Installs the [install.NAME] tools from tools.toml or tools.d that are missing, through go, uv, bun,
-cargo or a sha256-pinned GitHub release binary, in user space. A present tool is never touched. A
-missing manager prints the command that gets it; the rest still install.
+Installs what is missing, in user space; a present tool is never touched and nothing runs sudo.
+With no NAME or --set: the [install.NAME] tools from tools.toml or tools.d. A NAME is one of those
+or a built-in (--list shows them); your own table wins over a built-in.
+  --set SET  every entry of a named set
+  --list     each known entry, whether it is present, and how it would be installed
+  --json     one JSON event per line (with --list, one object)
   --dry-run  list what is missing and install nothing; takes no lock
 
-Exit codes: 0 nothing left missing; 1 something is (dry run included); 2 usage, or no
-[install.NAME] table listed; 3 runtime error; 4 another apply holds the lock.
+Exit codes: 0 nothing left missing; 1 something is (dry run included); 2 usage, unknown NAME or
+SET, or nothing to install; 3 runtime error; 4 another apply holds the lock.
 `
 
 // verbUsage is each verb's usage, printed for `VERB --help` or `VERB -h` before the verb does anything.
@@ -590,29 +595,77 @@ func runApply(ctx context.Context, args []string, stdout io.Writer) (int, error)
 	return exitOK, nil
 }
 
-// runInstall implements `install [--dry-run]`.
-func runInstall(ctx context.Context, args []string, stdout io.Writer) (int, error) {
-	var o install.Options
-	for _, a := range args {
-		if a != "--dry-run" {
-			return exitUsage, usageError{"install takes only --dry-run"}
+func installArgs(args []string) (o install.Options, list bool, sets, names []string, err error) {
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--dry-run":
+			o.DryRun = true
+		case a == "--json":
+			o.JSON = true
+		case a == "--set":
+			if i+1 >= len(args) {
+				return o, list, nil, nil, usageError{a + " needs a value"}
+			}
+			i++
+			sets = append(sets, args[i])
+		case a == "--list":
+			list = true
+		case strings.HasPrefix(a, "-"):
+			return o, list, nil, nil, usageError{"unknown flag " + a}
+		default:
+			names = append(names, a)
 		}
-		o.DryRun = true
+	}
+	return o, list, sets, names, nil
+}
+
+// runInstall implements `install [--dry-run] [--json] [--set SET]... [NAME...]` and `install --list [--json]`.
+func runInstall(ctx context.Context, args []string, stdout io.Writer) (int, error) {
+	o, list, sets, names, err := installArgs(args)
+	if err != nil {
+		return exitUsage, err
+	}
+	if list && (o.DryRun || len(names)+len(sets) > 0) {
+		return exitUsage, usageError{"install --list takes only --json"}
 	}
 	dir, err := tools.Dir()
 	if err != nil {
 		return exitError, err
 	}
-	list, err := tools.LoadInstalls(dir)
+	own, err := tools.LoadInstalls(dir)
 	if err != nil {
 		return exitError, err
-	}
-	if len(list) == 0 {
-		return exitUsage, usageError{"no [install.NAME] table in " + dir + "/tools.toml or tools.d"}
 	}
 	o.Home, err = os.UserHomeDir()
 	if err != nil {
 		return exitError, fmt.Errorf("home dir: %w", err)
+	}
+	all, names, err := installEntries(own, sets, names)
+	if err != nil {
+		if _, ok := errors.AsType[usageError](err); ok {
+			return exitUsage, err
+		}
+		return exitError, err
+	}
+	if list {
+		if err := install.List(ctx, stdout, all, o); err != nil {
+			return exitError, err
+		}
+		return exitOK, nil
+	}
+	want := own
+	if len(names) > 0 {
+		want = map[string]tools.Install{}
+		for _, n := range names {
+			t, ok := all[n]
+			if !ok {
+				return exitUsage, usageError{n + " is neither built in nor an [install." + n + "] table (deckhand install --list)"}
+			}
+			want[n] = t
+		}
+	}
+	if len(want) == 0 {
+		return exitUsage, usageError{"no [install.NAME] table in " + dir + "/tools.toml or tools.d; name a built-in (deckhand install --list)"}
 	}
 	hp, err := hold.Path()
 	if err != nil {
@@ -629,10 +682,27 @@ func runInstall(ctx context.Context, args []string, stdout io.Writer) (int, erro
 		}
 		defer release()
 	}
-	if install.Run(ctx, stdout, list, o) > 0 {
+	if install.Run(ctx, stdout, want, o) > 0 {
 		return exitFailed, nil
 	}
 	return exitOK, nil
+}
+
+// installEntries is every entry that can be named, the user's over the built-ins, and the names
+// with each set's appended.
+func installEntries(own map[string]tools.Install, sets, names []string) (map[string]tools.Install, []string, error) {
+	all, known, err := tools.Known()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, set := range sets {
+		if len(known[set]) == 0 {
+			return nil, nil, usageError{"no set named " + set + ", or it is empty"}
+		}
+		names = append(names, known[set]...)
+	}
+	maps.Copy(all, own)
+	return all, names, nil
 }
 
 // versionLine is "deckhand VERSION (SHA)" from the build's embedded VCS data.

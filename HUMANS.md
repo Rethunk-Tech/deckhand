@@ -74,10 +74,16 @@ again to finish.
 `internal/tools/sets.toml` names sets for `deckhand install --set NAME`, and says where each entry
 comes from. A second run finishes what waited on a root package.
 
+Developer tools that a distribution ships a minor version or more behind come from Homebrew, never
+from `dnf` or `apt`; a set holding one installs Homebrew too, and `install NAME` without it says
+`deckhand install brew`. A copy you already have is left as it is. Debian's `yq` is another program:
+Mike Farah's is installed beside it, and `yq` in your shell still runs Debian's until you remove that
+package.
+
 | Set | Holds |
 | --- | --- |
 | `bosun` | What bosun needs to run and deploy |
-| `sessions` | What agent sessions expect, Homebrew included: a large download |
+| `sessions` | What agent sessions expect: a large download |
 | `documents`, `database`, `containers`, `cloud`, `dotnet`, `vm` | Opt-in, one kind of project each |
 | `terminal` | Comfort tools for your own terminal, and the shell setup that loads them |
 

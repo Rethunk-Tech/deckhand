@@ -214,3 +214,27 @@ func TestASummedDownloadMustMatchItsPublishedChecksum(t *testing.T) {
 		t.Fatalf("%d %s", n, out.String())
 	}
 }
+
+// Debian's apt `yq` is another program, and stays ahead of Homebrew's folders on PATH.
+func TestDebiansYqIsNotMikeFarahs(t *testing.T) {
+	home := fakeHome(t)
+	other := t.TempDir()
+	for dir, says := range map[string]string{other: "yq 3.4.3", filepath.Join(home, ".local", "bin"): "yq (https://github.com/mikefarah/yq/) version v4.55.1"} {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "yq"), []byte("#!/bin/sh\necho '"+says+"'\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", other+":/usr/bin:/bin")
+	all, _, err := tools.Known()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	install.Run(t.Context(), &out, map[string]tools.Install{"yq": all["yq"]}, install.Options{Home: home})
+	if !strings.Contains(out.String(), filepath.Join(home, ".local", "bin", "yq")) || !strings.Contains(out.String(), other) {
+		t.Fatalf("want the real one and the one in its way: %s", out.String())
+	}
+}

@@ -115,12 +115,12 @@ func FuzzLoad(f *testing.F) {
 func TestSetsLoadAndTerminalToolsStayInTheirOwnSet(t *testing.T) {
 	t.Parallel()
 	all, sets, err := tools.Known()
-	if err != nil || all["rg"].DNF != "ripgrep" || len(sets["bosun"]) == 0 || len(sets["sessions"]) == 0 || len(sets["terminal"]) == 0 {
+	if err != nil || all["git"].DNF != "git" || len(sets["bosun"]) == 0 || len(sets["sessions"]) == 0 || len(sets["terminal"]) == 0 {
 		t.Fatalf("%v %v", sets, err)
 	}
 	for set, names := range sets {
 		for _, n := range names {
-			if n == "rtk" || set != "terminal" && slices.Contains(sets["terminal"], n) {
+			if n == "rtk" || set != "terminal" && n != "brew" && slices.Contains(sets["terminal"], n) {
 				t.Errorf("set %s holds %s", set, n)
 			}
 		}
@@ -137,6 +137,33 @@ func TestSessionsSetNamesItsCommandsOnDebian(t *testing.T) {
 	for _, s := range all["fd"].Sources {
 		if s.APT != "" {
 			t.Errorf("fd offers apt's %s, which gives no fd command", s.APT)
+		}
+	}
+}
+
+// A second source would let the plan list a distribution's older package before Homebrew is there,
+// so these come from Homebrew alone, and a set that holds one installs Homebrew too.
+func TestDeveloperToolsComeFromHomebrew(t *testing.T) {
+	t.Parallel()
+	all, sets, err := tools.Known()
+	if err != nil {
+		t.Fatal(err)
+	}
+	brew := func(n string) bool {
+		e := all[n]
+		return e.Brew != "" || len(e.Sources) == 1 && e.Sources[0].Brew != ""
+	}
+	for _, n := range []string{
+		"node", "shellcheck", "yq", "gitleaks", "tokei", "jq", "gh", "rg",
+		"fzf", "zoxide", "eza", "bat", "delta", "atuin", "skopeo", "kubectl", "doctl", "pandoc", "weasyprint",
+	} {
+		if !brew(n) {
+			t.Errorf("%s does not come from Homebrew alone", n)
+		}
+	}
+	for set, names := range sets {
+		if slices.ContainsFunc(names, brew) && !slices.Contains(names, "brew") {
+			t.Errorf("set %s needs Homebrew and does not install it", set)
 		}
 	}
 }

@@ -6,6 +6,14 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Sets take jq, gh, rg, node, shellcheck, yq, tokei, gitleaks, fzf, zoxide, atuin, eza, bat, delta, pandoc, weasyprint, skopeo, kubectl and doctl from Homebrew instead of `dnf`, `apt` or (for yq) `go install`, and install Homebrew where they need it. A tool already present is left alone.
+
+### Fixed
+
+- Debian's apt `yq` no longer counts as Mike Farah's, and a tool hidden on `PATH` behind another program of its name says so.
+
 ## [0.6.0] - 2026-12-29
 
 ### Fixed

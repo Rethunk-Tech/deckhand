@@ -7,15 +7,18 @@
 # name there: it is listed for the person to install, never run), or an ordered list of such sources,
 # of which the first usable on the machine wins:
 #
-#   [install.jq]
-#   sources = [{ dnf = "jq", apt = "jq" }, { brew = "jq" }]
+#   [install.patch]
+#   sources = [{ dnf = "patch", apt = "patch" }, { brew = "gpatch" }]
+#
+# A developer tool a distribution lags on comes from Homebrew alone: a system source behind it would
+# be what gets listed while Homebrew is still missing. A set holding one holds brew too.
 
 [set]
 # What bosun names in its host-tools check (one entry for coreutils), plus what its install and deploy
 # scripts call (curl, rsync, unzip, python3) and the agent CLIs. The sound, notification, xdg and
 # openssl ones matter only on a desktop or with TLS.
 bosun = [
-  "git", "gh", "jq", "inotifywait", "rg", "find", "bash", "tar", "zip", "systemctl", "zdump", "stty", "script",
+  "brew", "git", "gh", "jq", "inotifywait", "rg", "find", "bash", "tar", "zip", "systemctl", "zdump", "stty", "script",
   "flock", "ps", "ss", "awk", "magick", "nethogs", "chromium", "openssl", "pw-play", "notify-send", "xdg-open",
   "curl", "rsync", "unzip", "python3",
   "bun", "shfmt", "go", "uv", "gate", "rgit", "repo-ops", "deckhand", "claude", "cursor-agent",
@@ -27,15 +30,15 @@ sessions = [
 ]
 # Opt-in, each for one kind of project. A package that brings a service (docker) is only listed: it
 # needs root to install and to run.
-documents = ["pdftoppm", "pandoc", "weasyprint"]
-database = ["psql", "sqlite3", "supabase"]
-containers = ["docker", "podman", "skopeo", "apko"]
-cloud = ["kubectl", "doctl"]
+documents = ["brew", "pdftoppm", "pandoc", "weasyprint"]
+database = ["brew", "psql", "sqlite3", "supabase"]
+containers = ["brew", "docker", "podman", "skopeo", "apko"]
+cloud = ["brew", "kubectl", "doctl"]
 dotnet = ["dotnet"]
 vm = ["qemu-system-x86_64", "qemu-img", "swtpm", "tpm2_getcap", "cloud-hypervisor", "virt-cat", "cloud-localds"]
 # Comfort tools for a person's own terminal; never part of the other sets. Installing it also writes
 # the shell setup that loads them (internal/install/shell).
-terminal = ["starship", "atuin", "fzf", "zoxide", "eza", "bat", "delta", "oh-my-bash", "ble.sh"]
+terminal = ["brew", "starship", "atuin", "fzf", "zoxide", "eza", "bat", "delta", "oh-my-bash", "ble.sh"]
 
 [install.git]
 dnf = "git"
@@ -46,8 +49,7 @@ dnf = "curl"
 apt = "curl"
 
 [install.jq]
-dnf = "jq"
-apt = "jq"
+brew = "jq"
 
 [install.rsync]
 dnf = "rsync"
@@ -74,8 +76,7 @@ dnf = "inotify-tools"
 apt = "inotify-tools"
 
 [install.gh]
-dnf = "gh"
-apt = "gh"
+brew = "gh"
 
 [install.python3]
 dnf = "python3"
@@ -144,27 +145,23 @@ dnf = "xdg-utils"
 apt = "xdg-utils"
 
 [install.rg]
-dnf = "ripgrep"
-apt = "ripgrep"
+brew = "ripgrep"
 
 [install.shellcheck]
-dnf = "ShellCheck"
-apt = "shellcheck"
+brew = "shellcheck"
 
 [install.node]
-sources = [{ dnf = "nodejs" }, { brew = "node" }]
+brew = "node"
 
 [install.magick]
 dnf = "ImageMagick"
 apt = "imagemagick"
 
 [install.fzf]
-dnf = "fzf"
-apt = "fzf"
+brew = "fzf"
 
 [install.zoxide]
-dnf = "zoxide"
-apt = "zoxide"
+brew = "zoxide"
 
 [install.fd]
 also = ["fdfind"]
@@ -174,17 +171,14 @@ sources = [{ dnf = "fd-find" }, { brew = "fd" }]
 [install.ast-grep]
 sources = [{ brew = "ast-grep" }]
 
-[install.yq]
-sources = [{ dnf = "yq" }, { go = "github.com/mikefarah/yq/v4" }]
-
 [install.tokei]
-sources = [{ dnf = "tokei", apt = "tokei" }, { brew = "tokei" }]
+brew = "tokei"
 
 [install.actionlint]
 go = "github.com/rhysd/actionlint/cmd/actionlint"
 
 [install.gitleaks]
-sources = [{ dnf = "gitleaks", apt = "gitleaks" }, { brew = "gitleaks" }]
+brew = "gitleaks"
 
 [install.osv-scanner]
 go = "github.com/google/osv-scanner/v2/cmd/osv-scanner"
@@ -196,17 +190,17 @@ uv = "check-jsonschema"
 go = "golang.org/x/vuln/cmd/govulncheck"
 
 [install.atuin]
-sources = [{ dnf = "atuin", apt = "atuin" }, { brew = "atuin" }]
+brew = "atuin"
 
 [install.eza]
-sources = [{ dnf = "eza", apt = "eza" }, { brew = "eza" }]
+brew = "eza"
 
 [install.bat]
 also = ["batcat"]
-sources = [{ dnf = "bat", apt = "bat" }, { brew = "bat" }]
+brew = "bat"
 
 [install.delta]
-sources = [{ dnf = "git-delta", apt = "git-delta" }, { brew = "git-delta" }]
+brew = "git-delta"
 
 [install.bc]
 dnf = "bc"
@@ -244,10 +238,10 @@ apt = "python-is-python3"
 sources = [{ dnf = "poppler-utils", apt = "poppler-utils" }, { brew = "poppler" }]
 
 [install.pandoc]
-sources = [{ dnf = "pandoc-cli", apt = "pandoc" }, { brew = "pandoc" }]
+brew = "pandoc"
 
 [install.weasyprint]
-sources = [{ dnf = "weasyprint", apt = "weasyprint" }, { brew = "weasyprint" }]
+brew = "weasyprint"
 
 [install.psql]
 dnf = "postgresql"
@@ -268,16 +262,16 @@ apt = "docker.io"
 sources = [{ dnf = "podman", apt = "podman" }, { brew = "podman" }]
 
 [install.skopeo]
-sources = [{ dnf = "skopeo", apt = "skopeo" }, { brew = "skopeo" }]
+brew = "skopeo"
 
 [install.apko]
 sources = [{ brew = "apko" }]
 
 [install.kubectl]
-sources = [{ apt = "kubectl" }, { brew = "kubernetes-cli" }]
+brew = "kubernetes-cli"
 
 [install.doctl]
-sources = [{ dnf = "doctl" }, { brew = "doctl" }]
+brew = "doctl"
 
 [install.dotnet]
 sources = [{ dnf = "dotnet-sdk-11.0" }, { brew = "dotnet" }]

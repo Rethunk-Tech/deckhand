@@ -57,8 +57,10 @@ func Builtins() map[string]Install {
 			Script: "https://bun.sh/install", Needs: []string{"bash", "curl", "unzip"},
 			Unverified: "neither bun.sh's installer script nor the archive it downloads is checked against a checksum",
 		},
-		"go":       {GoDist: true, Needs: []string{"tar"}, VersionArgs: []string{"version"}},
-		"shfmt":    {Go: "mvdan.cc/sh/v3/cmd/shfmt"},
+		"go":    {GoDist: true, Needs: []string{"tar"}, VersionArgs: []string{"version"}},
+		"shfmt": {Go: "mvdan.cc/sh/v3/cmd/shfmt"},
+		// Mike Farah's: Debian's apt `yq` is another program, whose version line is bare.
+		"yq":       {Brew: "yq", Impostor: "yq 3."},
 		"deckhand": {Go: "github.com/Rethunk-Tech/deckhand/cmd/deckhand"},
 		"gate":     {Go: "github.com/Rethunk-Tech/rethunk-gate-cli/cmd/gate"},
 		"rgit":     {Release: rgit()},

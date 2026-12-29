@@ -233,6 +233,8 @@ type state struct {
 	checked bool
 	// note says why a binary of this name does not count, and impostor is where it is.
 	note, impostor string
+	// behind is another maker's program that comes first on PATH.
+	behind string
 }
 
 // look finds name and, for a built-in, reads its version: nothing else is known to be safe to run.
@@ -264,7 +266,10 @@ func look(ctx context.Context, o Options, name string, t tools.Install, dirs []s
 			continue
 		}
 		if v, other := version(ctx, o, name, p, t); !other {
-			return state{path: p, version: v, checked: true}
+			return state{
+				path: p, version: v, checked: true, behind: path,
+				note: path + " comes first on PATH and is another program",
+			}
 		}
 	}
 	return state{checked: true, impostor: path, note: path + " is another maker's, not " + name}

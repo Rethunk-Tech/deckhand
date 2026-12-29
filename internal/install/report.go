@@ -185,6 +185,9 @@ func (r *reporter) present(name string, s state) {
 	if !s.onPath {
 		text = "present at " + s.path + ", which is not on PATH"
 	}
+	if s.behind != "" {
+		text = "present at " + s.path + "; " + s.note
+	}
 	r.emit(event{Event: "done", Name: name, Path: s.path, Version: s.version, OnPath: &s.onPath, Already: true}, text)
 }
 
@@ -192,6 +195,9 @@ func (r *reporter) done(name string, s state) {
 	text := "installed"
 	if !s.onPath {
 		text = "installed at " + s.path + "; add " + filepath.Dir(s.path) + " to PATH"
+	}
+	if s.behind != "" {
+		text = "installed at " + s.path + "; " + s.note
 	}
 	r.emit(event{Event: "done", Name: name, Path: s.path, Version: s.version, OnPath: &s.onPath}, text)
 }

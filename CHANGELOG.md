@@ -6,6 +6,14 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `install antigravity` installs Google's Antigravity CLI (the `agy` command).
+
+### Fixed
+
+- Debian's unrelated `grok` package no longer counts as xAI's Grok CLI.
+
 ### Changed
 
 - The `sessions` set gains bc, file, xxd, patch, perl, ssh, scp, strings and python, and drops difft, typos, watchexec, buf and zizmor.

@@ -112,6 +112,17 @@ func TestGrokInstallerCannotTakeCursorsNamesAndIsNotCursor(t *testing.T) {
 	if n := install.Run(t.Context(), &out, map[string]tools.Install{"cursor-agent": all["cursor-agent"]}, o); n != 1 {
 		t.Fatalf("Grok's cursor-agent counted as Cursor's: %s", out.String())
 	}
+	// Debian's grok, first on PATH, is not Grok Build, which is found behind it.
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "grok"), []byte("#!/bin/sh\necho grok 1.20110708.1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", other+":/usr/bin:/bin")
+	out.Reset()
+	o.JSON = true
+	if err := install.List(t.Context(), &out, map[string]tools.Install{"grok": all["grok"]}, o); err != nil || !strings.Contains(out.String(), `"version":"1.0.0"`) {
+		t.Fatalf("behind Debian's: %v %s", err, out.String())
+	}
 }
 
 func TestSystemPackagesAreOneListAndSourcesFallBack(t *testing.T) {
@@ -144,10 +155,11 @@ func TestAKnownEntrysVersionIsNotItsLibrarys(t *testing.T) {
 	home := fakeHome(t)
 	var out strings.Builder
 	script := "#!/bin/sh\nmkdir -p ~/.local/bin\nprintf '#!/bin/sh\\necho Go: go1.99.0\\necho agy 1.2.3 libfoo/9.9\\necho PCRE2 10.43\\n' > ~/.local/bin/agy\nchmod +x ~/.local/bin/agy\n"
-	n := install.Run(t.Context(), &out, map[string]tools.Install{"agy": tools.Builtins()["agy"]},
+	// antigravity's command is agy.
+	n := install.Run(t.Context(), &out, map[string]tools.Install{"antigravity": tools.Builtins()["antigravity"]},
 		install.Options{Home: home, JSON: true, Fetch: serving(script)})
 	e := events(t, out.String())
-	if n != 0 || e[len(e)-1]["version"] != "1.2.3" {
+	if n != 0 || e[len(e)-1]["version"] != "1.2.3" || e[len(e)-1]["path"] != filepath.Join(home, ".local", "bin", "agy") {
 		t.Fatalf("%d %s", n, out.String())
 	}
 }

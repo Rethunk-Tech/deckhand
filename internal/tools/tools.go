@@ -89,6 +89,8 @@ type Install struct {
 	Env   []string `toml:"-"`
 	// VersionArgs prints the version; empty means --version.
 	VersionArgs []string `toml:"-"`
+	// Bin is the command's name where it is not the entry's.
+	Bin string `toml:"-"`
 	// Impostor marks a binary of this name whose version says so as some other tool's.
 	Impostor string `toml:"-"`
 	// Keep are another tool's links that this installer must leave working.

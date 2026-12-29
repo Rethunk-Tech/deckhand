@@ -244,7 +244,7 @@ func look(ctx context.Context, o Options, name string, t tools.Install, dirs []s
 		}
 		return state{path: p, onPath: true}
 	}
-	path, onPath := find(name, dirs)
+	path, onPath := find(cmp.Or(t.Bin, name), dirs)
 	for i := 0; path == "" && i < len(t.Also); i++ {
 		path, onPath = find(t.Also[i], dirs)
 	}
@@ -252,6 +252,26 @@ func look(ctx context.Context, o Options, name string, t tools.Install, dirs []s
 	if path == "" || !s.checked {
 		return s
 	}
+	v, impostor := version(ctx, o, name, path, t)
+	if !impostor {
+		s.version = v
+		return s
+	}
+	// The maker's own may be behind it, off PATH or later on it.
+	for _, d := range dirs {
+		p := filepath.Join(d, name)
+		if fi, err := os.Stat(p); err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 || p == path {
+			continue
+		}
+		if v, other := version(ctx, o, name, p, t); !other {
+			return state{path: p, version: v, checked: true}
+		}
+	}
+	return state{checked: true, impostor: path, note: path + " is another maker's, not " + name}
+}
+
+// version runs a built-in's version command and says whether another maker's program answered.
+func version(ctx context.Context, o Options, name, path string, t tools.Install) (string, bool) {
 	args := t.VersionArgs
 	if len(args) == 0 {
 		args = []string{"--version"}
@@ -260,12 +280,12 @@ func look(ctx context.Context, o Options, name string, t tools.Install, dirs []s
 	defer cancel()
 	out, err := o.Exec(vctx, "", nil, path, args...)
 	if t.Impostor != "" && strings.HasPrefix(strings.TrimSpace(out), t.Impostor) {
-		return state{checked: true, impostor: path, note: path + " is " + t.Impostor + "'s, not " + name}
+		return "", true
 	}
-	if err == nil {
-		s.version = firstVersion(name, out)
+	if err != nil {
+		return "", false
 	}
-	return s
+	return firstVersion(name, out), false
 }
 
 // firstVersion is the first version in out: what follows it is a library's, and a Go toolchain's

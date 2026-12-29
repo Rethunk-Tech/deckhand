@@ -6,6 +6,10 @@ Notable changes to `deckhand`. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `deckhand --version` no longer prints `(unknown)` for an installed release.
+
 ## [0.6.2] - 2026-12-29
 
 ### Fixed

@@ -747,20 +747,20 @@ func installEntries(own map[string]tools.Install, sets, names []string) (map[str
 	return all, names, nil
 }
 
-// versionLine is "deckhand VERSION (SHA)" from the build's embedded VCS data.
+// versionLine is "deckhand VERSION (SHA)" from the build's embedded VCS data; `go install` of a release embeds no SHA.
 func versionLine() string {
-	version, sha := "devel", "unknown"
+	version, sha := "devel", ""
 	if bi, ok := debug.ReadBuildInfo(); ok {
 		if v := bi.Main.Version; v != "" && v != "(devel)" {
 			version = v
 		}
 		for _, s := range bi.Settings {
 			if s.Key == "vcs.revision" && len(s.Value) >= 7 {
-				sha = s.Value[:7]
+				sha = " (" + s.Value[:7] + ")"
 			}
 		}
 	}
-	return "deckhand " + version + " (" + sha + ")"
+	return "deckhand " + version + sha
 }
 
 // timingsTo sends --timings to stderr, so --json on stdout stays parseable.

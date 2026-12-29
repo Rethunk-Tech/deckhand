@@ -13,9 +13,6 @@ Notable changes to `deckhand`. The format follows
 ### Fixed
 
 - Debian's apt `yq` no longer counts as Mike Farah's, and a tool hidden on `PATH` behind another program of its name says so.
-||||||| parent of 995ef87 (fix(apply): show a running command's output on a terminal)
-### Fixed
-
 - On a terminal, `apply` and `install` show each command and its output as it runs, and name the checks (also on a bare `deckhand`) or download they are waiting on, instead of looking hung. Piped and `--json` output is unchanged.
 
 ## [0.6.0] - 2026-12-29

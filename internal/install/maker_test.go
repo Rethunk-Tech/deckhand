@@ -2,7 +2,10 @@ package install_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -51,7 +54,8 @@ func TestScriptInstallNeedsABinaryThatPrintsAVersion(t *testing.T) {
 		n := install.Run(ctx, &out, list, install.Options{Home: home, JSON: true, Fetch: serving(script)})
 		return n, events(t, out.String())
 	}
-	reason := func(e []map[string]any) string { s, _ := e[len(e)-1]["reason"].(string); return s }
+	// A run that left something missing ends with `needed`, after the `failed` line.
+	reason := func(e []map[string]any) string { s, _ := e[len(e)-2]["reason"].(string); return s }
 	if n, e := run(t.Context(), "<html>"); n != 1 || !strings.Contains(reason(e), "did not serve a script") {
 		t.Fatalf("html: %d %v", n, e)
 	}
@@ -99,7 +103,12 @@ func TestGrokInstallerCannotTakeCursorsNamesAndIsNotCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	o.DryRun = true
+	o.JSON = true
+	if err := install.List(t.Context(), &out, map[string]tools.Install{"cursor-agent": all["cursor-agent"]}, o); err != nil || !strings.Contains(out.String(), `"wrong_maker":true`) {
+		t.Fatalf("list: %v %s", err, out.String())
+	}
+	out.Reset()
+	o.JSON, o.DryRun = false, true
 	if n := install.Run(t.Context(), &out, map[string]tools.Install{"cursor-agent": all["cursor-agent"]}, o); n != 1 {
 		t.Fatalf("Grok's cursor-agent counted as Cursor's: %s", out.String())
 	}
@@ -123,7 +132,7 @@ func TestSystemPackagesAreOneListAndSourcesFallBack(t *testing.T) {
 	e := events(t, out.String())
 	last := e[len(e)-1]
 	cmds, _ := last["commands"].(map[string]any)
-	if n != 3 || ran || last["event"] != "packages" || cmds["dnf"] != "sudo dnf install -y one-pkg two-pkg" {
+	if n != 3 || ran || last["event"] != "needed" || !strings.HasPrefix(fmt.Sprint(cmds["dnf"]), "sudo dnf install -y one-pkg two-pkg && sudo install -d ") {
 		t.Fatalf("%d ran=%v %s", n, ran, out.String())
 	}
 	if !strings.Contains(out.String(), "sudo install -d -o") {
@@ -139,6 +148,58 @@ func TestAKnownEntrysVersionIsNotItsLibrarys(t *testing.T) {
 		install.Options{Home: home, JSON: true, Fetch: serving(script)})
 	e := events(t, out.String())
 	if n != 0 || e[len(e)-1]["version"] != "1.2.3" {
+		t.Fatalf("%d %s", n, out.String())
+	}
+}
+
+func TestShellSetupIsAddedOnceAndKeepsWhatIsThere(t *testing.T) {
+	home := fakeHome(t)
+	rc := filepath.Join(home, ".bashrc")
+	if err := os.WriteFile(rc, []byte("alias mine=true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(home, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	o := install.Options{Home: home, Terminal: true}
+	var out strings.Builder
+	install.Run(t.Context(), &out, nil, o)
+	first := read(".bashrc")
+	edited := filepath.Join(home, ".config", "deckhand", "shell", "terminal.sh")
+	if err := os.WriteFile(edited, []byte("mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	install.Run(t.Context(), &out, nil, o)
+	if !strings.HasPrefix(first, "alias mine=true\n") || read(".bashrc") != first || strings.Count(first, "terminal.sh") != 2 ||
+		!strings.Contains(read(".profile"), "path.sh") || strings.Contains(read(".profile"), "terminal.sh") ||
+		read(".config/deckhand/shell/terminal.sh") != "mine\n" {
+		t.Fatalf("%q\n%q\n%s", first, read(".profile"), out.String())
+	}
+}
+
+func TestASummedDownloadMustMatchItsPublishedChecksum(t *testing.T) {
+	home := fakeHome(t)
+	script := "#!/bin/sh\nmkdir -p ~/.local/bin\ncp \"$0\" ~/.local/bin/tool\n"
+	sum := sha256.Sum256([]byte(script))
+	published := strings.Repeat("0", 64)
+	fetch := func(_ context.Context, url string) (io.ReadCloser, error) {
+		if strings.HasSuffix(url, ".sha256") {
+			return io.NopCloser(strings.NewReader(published + " *tool-init\n")), nil
+		}
+		return io.NopCloser(strings.NewReader(script)), nil
+	}
+	list := map[string]tools.Install{"tool": {Summed: "https://maker.example/tool-init"}}
+	var out strings.Builder
+	o := install.Options{Home: home, Fetch: fetch}
+	if n := install.Run(t.Context(), &out, list, o); n != 1 || !strings.Contains(out.String(), "checksum mismatch") {
+		t.Fatalf("mismatch: %d %s", n, out.String())
+	}
+	published = hex.EncodeToString(sum[:])
+	if n := install.Run(t.Context(), &out, list, o); n != 0 {
 		t.Fatalf("%d %s", n, out.String())
 	}
 }

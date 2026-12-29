@@ -17,7 +17,7 @@ import (
 
 // event is one line of `install --json`.
 type event struct {
-	Event    string            `json:"event"` // start, progress, done, failed or packages
+	Event    string            `json:"event"` // start, progress, done, failed or needed
 	Name     string            `json:"name,omitempty"`
 	Method   string            `json:"method,omitempty"`
 	Source   string            `json:"source,omitempty"`
@@ -29,6 +29,7 @@ type event struct {
 	Already  bool              `json:"already,omitempty"`
 	Packages []string          `json:"packages,omitempty"`
 	Commands map[string]string `json:"commands,omitempty"`
+	Names    []string          `json:"names,omitempty"`
 }
 
 type reporter struct {
@@ -36,7 +37,14 @@ type reporter struct {
 	json bool
 	// dnf and apt collect every system package the run wants, for one command at its end.
 	dnf, apt []string
+	// steps are the other commands only root can run.
+	steps []string
+	// waiting are the names still missing.
+	waiting []string
+	brewed  bool
 }
+
+func (r *reporter) step(cmd string) { r.steps = add(r.steps, []string{cmd}) }
 
 // emit writes e as a JSON line, or text (when not empty) as a "name: text" line.
 func (r *reporter) emit(e event, text string) {
@@ -97,6 +105,24 @@ func (r *reporter) system(name string, dnf, apt []string) {
 	r.emit(event{Event: "failed", Name: name, Reason: reason, Packages: mine}, reason)
 }
 
+// needs records the commands t lacks, and its folder's root step so one visit to root does both.
+func (r *reporter) needs(name string, t tools.Install, pkgs []string) {
+	// A package is named after its command, but for these.
+	dnf, apt := slices.Clone(pkgs), slices.Clone(pkgs)
+	for i, p := range pkgs {
+		switch p {
+		case "xz":
+			apt[i] = "xz-utils"
+		case "ps":
+			dnf[i], apt[i] = "procps-ng", "procps"
+		}
+	}
+	r.system(name, dnf, apt)
+	if t.Prefix != "" && !writable(t.Prefix) {
+		r.step(prefixCommand(t.Prefix))
+	}
+}
+
 func add(have, more []string) []string {
 	for _, p := range more {
 		if p != "" && !slices.Contains(have, p) {
@@ -106,27 +132,49 @@ func add(have, more []string) []string {
 	return have
 }
 
-// flush writes the one list of root packages, with the commands that install it.
+const again = "run the same command again to finish"
+
+// flush ends a run that left something missing: the root commands, what waits, and what finishes it.
 func (r *reporter) flush() {
+	if len(r.waiting) == 0 {
+		return
+	}
+	c := commands(r.dnf, r.apt)
+	for _, m := range []string{"dnf", "apt"} {
+		all := r.steps
+		if c[m] != "" {
+			all = append([]string{c[m]}, all...)
+		}
+		if len(all) > 0 {
+			c[m] = strings.Join(all, " && ")
+		}
+	}
 	mine := r.dnf
 	if hostManager() == "apt" {
 		mine = r.apt
 	}
-	if len(mine) == 0 {
-		return
+	msg := again
+	if c[hostManager()] != "" {
+		msg = "run the command for this system, then " + again
 	}
-	c := commands(r.dnf, r.apt)
 	if r.json {
-		r.emit(event{Event: "packages", Packages: mine, Commands: c}, "")
+		r.emit(event{Event: "needed", Names: r.waiting, Packages: mine, Commands: c, Message: msg}, "")
 		return
 	}
-	if len(mine) > 0 {
-		fmt.Fprintf(r.w, "install the root packages with: %s\n", c[hostManager()])
+	fmt.Fprintf(r.w, "still missing: %s\n", strings.Join(r.waiting, " "))
+	if c[hostManager()] != "" {
+		fmt.Fprintf(r.w, "as root: %s\n", c[hostManager()])
 	}
+	fmt.Fprintf(r.w, "then %s\n", again)
+}
+
+func prefixCommand(dir string) string {
+	return `sudo install -d -o "$(id -un)" -g "$(id -gn)" ` + dir
 }
 
 func (r *reporter) prefix(name, dir string) {
-	cmd := `sudo install -d -o "$(id -un)" -g "$(id -gn)" ` + dir
+	cmd := prefixCommand(dir)
+	r.step(cmd)
 	reason := dir + " must exist and be yours, which takes root once"
 	r.emit(event{Event: "failed", Name: name, Reason: reason, Commands: map[string]string{"dnf": cmd, "apt": cmd}},
 		reason+": "+cmd)
@@ -157,7 +205,7 @@ func missingPackages(t tools.Install) []string {
 		}
 	}
 	// A bare Debian has no certificate store, so no download would verify.
-	if (t.Script != "" || t.GoDist || t.Release != nil) && !hasRoots() {
+	if (t.Script != "" || t.GoDist || t.Release != nil || t.Summed+t.Nightly+t.Clone != "") && !hasRoots() {
 		out = append(out, "ca-certificates")
 	}
 	return out
@@ -190,18 +238,20 @@ func hostManager() string {
 }
 
 type entry struct {
-	Name     string            `json:"name"`
-	Builtin  bool              `json:"builtin"`
-	Present  bool              `json:"present"`
-	Path     string            `json:"path,omitempty"`
-	OnPath   bool              `json:"on_path"`
-	Version  string            `json:"version,omitempty"`
-	Note     string            `json:"note,omitempty"`
-	Method   string            `json:"method"`
-	Source   string            `json:"source"`
-	Requires string            `json:"requires,omitempty"`
-	Packages []string          `json:"packages,omitempty"`
-	Commands map[string]string `json:"commands,omitempty"`
+	Name    string `json:"name"`
+	Builtin bool   `json:"builtin"`
+	Present bool   `json:"present"`
+	Path    string `json:"path,omitempty"`
+	OnPath  bool   `json:"on_path"`
+	Version string `json:"version,omitempty"`
+	Note    string `json:"note,omitempty"`
+	// WrongMaker is set when the program under this name, at Path, is another maker's.
+	WrongMaker bool              `json:"wrong_maker,omitempty"`
+	Method     string            `json:"method"`
+	Source     string            `json:"source"`
+	Requires   string            `json:"requires,omitempty"`
+	Packages   []string          `json:"packages,omitempty"`
+	Commands   map[string]string `json:"commands,omitempty"`
 }
 
 // List writes every known entry: whether it is present and how it would be installed.
@@ -218,13 +268,12 @@ func List(ctx context.Context, w io.Writer, list map[string]tools.Install, o Opt
 			Name: name, Builtin: known(name, entryOf), Present: s.path != "", Path: s.path, OnPath: s.onPath,
 			Version: s.version, Note: s.note, Method: method,
 		}
+		if s.impostor != "" {
+			e.Path, e.WrongMaker = s.impostor, true
+		}
 		switch {
-		case t.Release != nil:
-			e.Source = t.Release.URL()
-		case t.Script != "":
-			e.Source = t.Script
-		case t.GoDist:
-			e.Source = goIndex
+		case sourceOf(t) != "":
+			e.Source = sourceOf(t)
 		case method == "system":
 			e.Source = t.DNF
 			if hostManager() == "apt" {

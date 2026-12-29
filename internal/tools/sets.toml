@@ -19,9 +19,9 @@ sessions = [
   "brew", "go", "uv", "rg", "fd", "shellcheck", "node", "magick", "rustup", "ast-grep", "yq", "tokei", "difft", "actionlint",
   "gitleaks", "typos", "osv-scanner", "watchexec", "buf", "zizmor", "check-jsonschema", "govulncheck",
 ]
-# Comfort tools for a person's own terminal; never part of the other sets. Only the programs: nothing
-# writes shell setup for them.
-terminal = ["starship", "atuin", "fzf", "zoxide", "eza", "bat", "delta"]
+# Comfort tools for a person's own terminal; never part of the other sets. Installing it also writes
+# the shell setup that loads them (internal/install/shell).
+terminal = ["starship", "atuin", "fzf", "zoxide", "eza", "bat", "delta", "oh-my-bash", "ble.sh"]
 
 [install.git]
 dnf = "git"
@@ -104,11 +104,8 @@ dnf = "zoxide"
 apt = "zoxide"
 
 [install.fd]
-sources = [{ dnf = "fd-find" }, { brew = "fd" }]
-
-[install.rustup]
-script = "https://sh.rustup.rs"
-args = ["-y"]
+also = ["fdfind"]
+sources = [{ dnf = "fd-find", apt = "fd-find" }, { brew = "fd" }]
 
 [install.ast-grep]
 sources = [{ brew = "ast-grep" }]
@@ -149,9 +146,6 @@ uv = "check-jsonschema"
 [install.govulncheck]
 go = "golang.org/x/vuln/cmd/govulncheck"
 
-[install.starship]
-sources = [{ apt = "starship" }, { brew = "starship" }]
-
 [install.atuin]
 sources = [{ dnf = "atuin", apt = "atuin" }, { brew = "atuin" }]
 
@@ -159,7 +153,8 @@ sources = [{ dnf = "atuin", apt = "atuin" }, { brew = "atuin" }]
 sources = [{ dnf = "eza", apt = "eza" }, { brew = "eza" }]
 
 [install.bat]
-sources = [{ dnf = "bat" }, { brew = "bat" }]
+also = ["batcat"]
+sources = [{ dnf = "bat", apt = "bat" }, { brew = "bat" }]
 
 [install.delta]
 sources = [{ dnf = "git-delta", apt = "git-delta" }, { brew = "git-delta" }]

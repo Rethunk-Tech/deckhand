@@ -69,6 +69,17 @@ type Install struct {
 
 	// The rest only built-in entries set.
 
+	// Summed is a download checked against the .sha256 published beside it: a .tar.gz holding the
+	// binary, or else the installer itself.
+	Summed string `toml:"-"`
+	// Nightly is ble.sh's nightly archive.
+	Nightly string `toml:"-"`
+	// Clone is a git repository cloned to the folder holding Marker.
+	Clone string `toml:"-"`
+	// Marker is the home-relative file that shows an entry with no binary is installed.
+	Marker string `toml:"-"`
+	// Unverified says what no checksum covers.
+	Unverified string `toml:"-"`
 	// GoDist installs the newest Go from go.dev.
 	GoDist bool `toml:"-"`
 	// Prefix is a directory that must be writable, and that only root can make.

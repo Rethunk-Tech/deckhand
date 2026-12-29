@@ -45,24 +45,20 @@ func script(ctx context.Context, o Options, out *reporter, name string, t tools.
 	if bytes.Contains(first, []byte("bash")) {
 		shell = "bash"
 	}
-	cache := filepath.Join(o.Home, ".cache", "deckhand")
-	if err := os.MkdirAll(cache, 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.MkdirTemp(cache, "install-*")
+	tmp, done, err := private(o.Home)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
+	defer done()
 	file := filepath.Join(tmp, "install.sh")
 	if err := os.WriteFile(file, src, 0o600); err != nil {
 		return err
 	}
-	return runScript(ctx, out, name, t, shell, file, o.Home)
+	return runScript(ctx, out, name, t, o.Home, file, append([]string{shell, file}, t.Args...))
 }
 
-func runScript(ctx context.Context, out *reporter, name string, t tools.Install, shell, file, home string) error {
-	cmd := exec.CommandContext(ctx, shell, append([]string{file}, t.Args...)...) //nolint:gosec // G204: the installer the user asked for, from a built-in or their own config
+func runScript(ctx context.Context, out *reporter, name string, t tools.Install, home, file string, argv []string) error {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // G204: the installer the user asked for, from a built-in or their own config
 	cmd.Dir = filepath.Dir(file)
 	cmd.Env = append(os.Environ(), "HOME="+home)
 	cmd.Env = append(cmd.Env, t.Env...)
@@ -96,7 +92,7 @@ func runScript(ctx context.Context, out *reporter, name string, t tools.Install,
 		if !out.json {
 			out.log(name, log.String())
 		}
-		return fmt.Errorf("installer %s: %w", t.Script, err)
+		return fmt.Errorf("installer %s: %w", t.Script+t.Summed, err)
 	}
 	return nil
 }

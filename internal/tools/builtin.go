@@ -20,7 +20,19 @@ func Builtins() map[string]Install {
 			Script: "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh",
 			Needs:  []string{"bash", "curl", "git"}, Prefix: BrewPrefix,
 			// With the prefix made for it the installer needs no root, and may not ask for any.
-			Env: []string{"NONINTERACTIVE=1", "HOMEBREW_NO_SUDO=1"},
+			Env:        []string{"NONINTERACTIVE=1", "HOMEBREW_NO_SUDO=1"},
+			Unverified: "Homebrew publishes no checksum for its installer, which fetches Homebrew itself with git, unpinned",
+		},
+		"starship": {Summed: "https://github.com/starship/starship/releases/latest/download/starship-" + rustArch() + "-unknown-linux-musl.tar.gz", Needs: []string{"tar"}},
+		"rustup":   {Summed: "https://static.rust-lang.org/rustup/dist/" + rustArch() + "-unknown-linux-gnu/rustup-init", Args: []string{"-y"}},
+		"oh-my-bash": {
+			Clone: "https://github.com/ohmybash/oh-my-bash.git", Marker: ".oh-my-bash/oh-my-bash.sh", Needs: []string{"git"},
+			Unverified: "a git clone of its default branch over https: no checksum or signature is checked",
+		},
+		"ble.sh": {
+			Nightly: "https://github.com/akinomyoga/ble.sh/releases/download/nightly/ble-nightly.tar.xz",
+			Marker:  ".local/share/blesh/ble.sh", Needs: []string{"bash", "tar", "xz", "ps"},
+			Unverified: "the nightly build publishes no checksum: nothing of it is verified",
 		},
 		"claude": {Script: "https://claude.ai/install.sh", Needs: []string{"bash", "curl"}},
 		"cursor-agent": {
@@ -35,8 +47,14 @@ func Builtins() map[string]Install {
 			// The installer takes `agent` from the Cursor CLI.
 			Keep: []Link{{"agent", cursorDir}, {"cursor-agent", cursorDir}},
 		},
-		"uv":       {Script: "https://astral.sh/uv/install.sh", Needs: []string{"curl", "tar"}},
-		"bun":      {Script: "https://bun.sh/install", Needs: []string{"bash", "curl", "unzip"}},
+		"uv": {
+			Script: "https://astral.sh/uv/install.sh", Needs: []string{"curl", "tar"},
+			Unverified: "astral.sh publishes no checksum for the installer script; the script checks uv's archive against a sum written into it",
+		},
+		"bun": {
+			Script: "https://bun.sh/install", Needs: []string{"bash", "curl", "unzip"},
+			Unverified: "neither bun.sh's installer script nor the archive it downloads is checked against a checksum",
+		},
 		"go":       {GoDist: true, Needs: []string{"tar"}, VersionArgs: []string{"version"}},
 		"shfmt":    {Go: "mvdan.cc/sh/v3/cmd/shfmt"},
 		"gate":     {Go: "github.com/Rethunk-Tech/rethunk-gate-cli/cmd/gate"},
@@ -52,6 +70,14 @@ func rgit() *Release {
 		sum = "f262812f07ff2ca609c8da846d81d01042d330dd099321e05764984d948b1dd5"
 	}
 	return &Release{Repo: "Rethunk-Tech/rethunk-git-cli", Version: "4.2.0", Asset: "rgit-v4.2.0-linux-" + runtime.GOARCH, SHA256: sum}
+}
+
+// rustArch is this machine's name in a Rust target.
+func rustArch() string {
+	if runtime.GOARCH == "arm64" {
+		return "aarch64"
+	}
+	return "x86_64"
 }
 
 // BuiltinTool is the report entry for a maker's own install: it applies only while the binary on

@@ -12,6 +12,9 @@ Notable changes to `deckhand`. The format follows
 - Install kinds `script` (a maker's installer, https only, downloaded whole, run with no terminal under a time limit), `brew`, system packages (`dnf`, `apt`: listed, never run) and ordered `sources`.
 - `install --set bosun`, `sessions` and `terminal` (sets are in `internal/tools/sets.toml`), `install --list`, and `--json` events.
 - The report knows the maker-installed CLIs and their update verbs.
+- `install --set terminal` also installs oh-my-bash and ble.sh and writes the shell setup that loads them in a person's terminal only, never in an agent's shell; installing Homebrew adds its folders to `PATH` after the system's.
+- `install` ends a run that left something missing with what waits and the root commands (`needed` in `--json`); `--list --json` marks another maker's program with `wrong_maker`.
+- `starship` and `rustup` are checked against their published checksum, output says what was not verified, and Debian's `batcat` and `fdfind` count as `bat` and `fd`.
 
 ## [0.4.0] - 2026-12-27
 

@@ -682,6 +682,7 @@ func runInstall(ctx context.Context, args []string, stdout io.Writer) (int, erro
 		}
 		defer release()
 	}
+	o.Terminal = slices.Contains(sets, "terminal")
 	if install.Run(ctx, stdout, want, o) > 0 {
 		return exitFailed, nil
 	}

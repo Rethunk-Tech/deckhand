@@ -59,7 +59,14 @@ own download is up to the maker. It may edit your shell startup files. deckhand 
   command that makes it. Homebrew's binary packages work only there.
 - `go` unpacks the newest Go from go.dev into `~/.local/go`, checked against its listed sha256.
 
-`system` packages and missing prerequisites are listed once, with the `dnf` or `apt-get` command.
+- `starship` and `rustup` are downloaded from their release and run or unpacked only if they match
+  the `.sha256` published beside it. `oh-my-bash` (a git clone) and `ble.sh` (the nightly archive)
+  have nothing to check against. For those two, and for `uv`, `bun` and `brew`, the output says what
+  was not verified.
+
+`system` packages and missing prerequisites are listed once, with the `dnf` or `apt-get` command. A
+run that leaves something missing ends with what waits and what needs root; run the same command
+again to finish.
 
 ### Sets
 
@@ -70,17 +77,24 @@ comes from. A second run finishes what waited on a root package.
 | --- | --- |
 | `bosun` | What bosun needs to run and deploy |
 | `sessions` | What agent sessions expect, Homebrew included: a large download |
-| `terminal` | Comfort tools for your own terminal. Only the programs: no shell setup is written |
+| `terminal` | Comfort tools for your own terminal, and the shell setup that loads them |
 
-deckhand writes no `PATH` line for Homebrew. Add its folders **after** the system's, so its `flock`,
-`script`, `python3` and `gh` do not shadow the ones bosun and the desktop use (`brew shellenv` puts
-them first):
+### Shell setup
 
-```bash
-export PATH="$PATH:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin"
-```
+`--set terminal`, and any run that installs Homebrew, writes files in `~/.config/deckhand/shell/`:
 
-A tool both places have then runs the system's copy.
+| File | Loaded by | Does |
+| --- | --- | --- |
+| `path.sh` | every shell, agents included | adds `~/.local/bin`, `~/go/bin`, `~/.cargo/bin`, `~/.bun/bin` and Homebrew's folders **after** what is on `PATH` |
+| `terminal.sh` (terminal set only) | a person's interactive shell on a terminal | ble.sh, oh-my-bash, fzf, starship, atuin, zoxide; never in a Claude, Cursor or Freehand shell |
+
+It appends one block between `# >>> deckhand shell setup >>>` and `# <<< deckhand shell setup <<<`
+to `~/.bashrc` and to your login file, and changes nothing else there. The files are written once
+and are yours to edit. **To remove the setup:** `rm -r ~/.config/deckhand/shell` (the blocks then do
+nothing). A later run that installs the set or Homebrew writes the files again.
+
+Homebrew's folders come after the system's so its `flock`, `script`, `python3` and `gh` do not
+shadow the ones bosun and the desktop use; a tool both places have runs the system's copy.
 
 ### `--json`
 
@@ -92,10 +106,10 @@ One object per line, each with `event`:
 | `progress` | `name`, `message` |
 | `done` | `name`, `path`, `version`, `on_path`, `already` (it was present) |
 | `failed` | `name`, `reason` (`held`, or what went wrong), `packages`, `commands` (`dnf`, `apt`) |
-| `packages` | last line when root packages are wanted: `packages`, `commands` |
+| `needed` | last line when something is still missing: `names`, `message`, and `packages` and `commands` when root is wanted |
 
 `install --list --json` prints `{"tools": [...]}`, each with `name`, `builtin`, `present`, `path`,
-`on_path`, `version`, `note`, `method`, `source`, `requires`, `packages` and `commands`.
+`on_path`, `version`, `note`, `wrong_maker` (the program at `path` is another maker's), `method`, `source`, `requires`, `packages` and `commands`.
 
 The package has no importable API: `deckhand` is a command, and `--json` is its interface.
 

@@ -1,5 +1,5 @@
 // Package install installs the listed tools that are missing, in user space, through go, uv, bun,
-// cargo, a checksum-pinned release download, the go.dev archive or a maker's installer script. It
+// cargo, a checksummed download, the go.dev archive, a git clone or a maker's installer script. It
 // never touches one that is present: updating is apply's job.
 package install
 
@@ -42,9 +42,11 @@ var prerequisite = map[string]string{
 type Options struct {
 	DryRun bool
 	// JSON writes one event object per line instead of text.
-	JSON  bool
-	Holds hold.File
-	Home  string
+	JSON bool
+	// Terminal also writes the shell setup that loads the terminal set's add-ons.
+	Terminal bool
+	Holds    hold.File
+	Home     string
 	// Exec runs one command and returns its combined output; nil means sh.Combined.
 	Exec func(ctx context.Context, dir string, env []string, name string, args ...string) (string, error)
 	// Fetch opens a URL's body; nil means an HTTP GET.
@@ -67,6 +69,19 @@ func Run(ctx context.Context, w io.Writer, list map[string]tools.Install, o Opti
 	for _, name := range names {
 		if !install1(ctx, o, out, name, list[name], dirs) {
 			missing++
+			out.waiting = append(out.waiting, name)
+		}
+	}
+	// Homebrew needs its PATH line even without the terminal set.
+	if !o.DryRun && (o.Terminal || out.brewed) {
+		changed, err := shellSetup(o.Home, o.Terminal)
+		if len(changed) > 0 {
+			out.note("shell setup", "wrote "+strings.Join(changed, ", ")+"; open a new shell")
+		}
+		if err != nil {
+			missing++
+			out.waiting = append(out.waiting, "shell setup")
+			out.fail("shell setup", err.Error(), "failed: "+err.Error())
 		}
 	}
 	out.flush()
@@ -109,7 +124,7 @@ func install1(ctx context.Context, o Options, out *reporter, name string, t tool
 		return false
 	}
 	if pkgs := missingPackages(t); len(pkgs) > 0 {
-		out.system(name, pkgs, pkgs)
+		out.needs(name, t, pkgs)
 		return false
 	}
 	if t.Prefix != "" && !writable(t.Prefix) {
@@ -126,49 +141,22 @@ func install1(ctx context.Context, o Options, out *reporter, name string, t tool
 			argv[0] = bin
 		}
 	}
-	source := ""
-	switch {
-	case t.Release != nil:
-		source = t.Release.URL()
-	case t.Script != "":
-		source = t.Script
-	case t.GoDist:
-		source = goIndex
-	}
+	source := sourceOf(t)
 	if o.DryRun {
-		switch {
-		case t.Release != nil:
-			out.would(name, "would download: "+source)
-		case t.Script != "":
-			out.would(name, "would run the installer at "+source)
-		case t.GoDist:
-			out.would(name, "would download the newest Go listed at "+source)
-		default:
-			out.would(name, "would run: "+mgr+" "+strings.Join(argv[1:], " "))
-		}
+		out.would(name, dryRun(source, mgr, argv))
 		return false
 	}
 	if source == "" {
 		source = mgr + " " + strings.Join(argv[1:], " ")
 	}
 	out.start(name, mgr, source)
+	if t.Unverified != "" {
+		out.note(name, "not verified: "+t.Unverified)
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	var err error
 	kept := keep(o.Home, t.Keep)
-	switch {
-	case t.Release != nil:
-		err = release(ctx, o, name, *t.Release)
-	case t.Script != "":
-		err = script(ctx, o, out, name, t)
-	case t.GoDist:
-		err = goDist(ctx, o, out)
-	default:
-		var log string
-		if log, err = o.Exec(ctx, "", nil, argv[0], argv[1:]...); err != nil {
-			out.log(name, log)
-		}
-	}
+	err := fetch(ctx, o, out, name, t, argv)
 	// A failed installer may already have moved another tool's link.
 	if kerr := restore(out, name, kept); kerr != nil {
 		err = errors.Join(err, kerr)
@@ -178,7 +166,7 @@ func install1(ctx context.Context, o Options, out *reporter, name string, t tool
 		switch {
 		case s.path == "":
 			err = errors.New("the install succeeded but left no working " + name + ": the table name must be the binary's")
-		case s.version == "" && s.checked && (t.Script != "" || t.GoDist):
+		case s.version == "" && s.checked && (t.Script != "" || t.GoDist || t.Summed != ""):
 			err = fmt.Errorf("installed at %s, but it printed no version", s.path)
 		}
 	}
@@ -186,8 +174,56 @@ func install1(ctx context.Context, o Options, out *reporter, name string, t tool
 		out.fail(name, err.Error(), "failed: "+err.Error())
 		return false
 	}
+	out.brewed = out.brewed || name == "brew"
 	out.done(name, s)
 	return true
+}
+
+// sourceOf is where a downloaded entry comes from; empty for one a command builds.
+func sourceOf(t tools.Install) string {
+	switch {
+	case t.Release != nil:
+		return t.Release.URL()
+	case t.Script != "":
+		return t.Script
+	case t.GoDist:
+		return goIndex
+	}
+	return t.Summed + t.Nightly + t.Clone
+}
+
+func dryRun(source, mgr string, argv []string) string {
+	switch {
+	case mgr == "script":
+		return "would run the installer at " + source
+	case mgr == "go.dev":
+		return "would download the newest Go listed at " + source
+	case source != "":
+		return "would download: " + source
+	}
+	return "would run: " + mgr + " " + strings.Join(argv[1:], " ")
+}
+
+func fetch(ctx context.Context, o Options, out *reporter, name string, t tools.Install, argv []string) error {
+	switch {
+	case t.Release != nil:
+		return release(ctx, o, name, *t.Release)
+	case t.Script != "":
+		return script(ctx, o, out, name, t)
+	case t.GoDist:
+		return goDist(ctx, o, out)
+	case t.Summed != "":
+		return summed(ctx, o, out, name, t)
+	case t.Nightly != "":
+		return nightly(ctx, o, out, name, t)
+	case t.Clone != "":
+		return clone(ctx, o, out, name, t)
+	}
+	log, err := o.Exec(ctx, "", nil, argv[0], argv[1:]...)
+	if err != nil {
+		out.log(name, log)
+	}
+	return err
 }
 
 type state struct {
@@ -195,12 +231,19 @@ type state struct {
 	onPath        bool
 	// checked is set for a built-in, whose version deckhand knows how to read.
 	checked bool
-	// note says why a binary of this name does not count.
-	note string
+	// note says why a binary of this name does not count, and impostor is where it is.
+	note, impostor string
 }
 
 // look finds name and, for a built-in, reads its version: nothing else is known to be safe to run.
 func look(ctx context.Context, o Options, name string, t tools.Install, dirs []string) state {
+	if t.Marker != "" {
+		p := filepath.Join(o.Home, t.Marker)
+		if _, err := os.Stat(p); err != nil {
+			return state{}
+		}
+		return state{path: p, onPath: true}
+	}
 	path, onPath := find(name, dirs)
 	for i := 0; path == "" && i < len(t.Also); i++ {
 		path, onPath = find(t.Also[i], dirs)
@@ -217,7 +260,7 @@ func look(ctx context.Context, o Options, name string, t tools.Install, dirs []s
 	defer cancel()
 	out, err := o.Exec(vctx, "", nil, path, args...)
 	if t.Impostor != "" && strings.HasPrefix(strings.TrimSpace(out), t.Impostor) {
-		return state{checked: true, note: path + " is " + t.Impostor + "'s, not " + name}
+		return state{checked: true, impostor: path, note: path + " is " + t.Impostor + "'s, not " + name}
 	}
 	if err == nil {
 		s.version = firstVersion(name, out)
@@ -293,6 +336,12 @@ func method(t tools.Install) (string, []string) {
 		return "script", nil
 	case t.GoDist:
 		return "go.dev", nil
+	case t.Summed != "":
+		return "release", nil
+	case t.Nightly != "":
+		return "nightly", nil
+	case t.Clone != "":
+		return "git", nil
 	case t.DNF+t.APT != "":
 		return "system", nil
 	}

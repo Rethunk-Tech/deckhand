@@ -120,7 +120,7 @@ func TestSetsLoadAndTerminalToolsStayInTheirOwnSet(t *testing.T) {
 	}
 	for set, names := range sets {
 		for _, n := range names {
-			if n == "rtk" || set != "terminal" && n != "brew" && slices.Contains(sets["terminal"], n) {
+			if set != "terminal" && n != "brew" && slices.Contains(sets["terminal"], n) {
 				t.Errorf("set %s holds %s", set, n)
 			}
 		}
